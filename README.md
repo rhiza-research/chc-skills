@@ -5,8 +5,9 @@ Indian Ocean Dipole (IOD) analysis, analog years, BoM IOD/ENSO observation
 graphs, CPC MJO forecast diagrams, NCICS MJO / equatorial-wave maps and
 Hovmöllers, OLR equatorial-wave filtering and the RMM MJO index computed from
 a forecast (with Hovmöller, phase-rose and phase-diagram plots), Africa ITF
-position figures, the DWD ICON-EPS ensemble regridded from its triangular grid, and a weighted
-multi-model grand ensemble. Built on
+position figures, the DWD ICON-EPS ensemble regridded from its triangular grid, a weighted
+multi-model grand ensemble, and arithmetic transforms (EFI/SOT, totals over any window,
+quantiles, add/subtract/multiply/divide). Built on
 [`weather-skills-core`](https://github.com/weather-skills/weather-skills-core)
 (`>=0.1.1` from PyPI).
 
@@ -37,6 +38,10 @@ multi-model grand ensemble. Built on
 | [`landscan-population-fetch`](skills/landscan-population-fetch/) | LandScan Global 2026 population (ORNL, 30″, CC BY 4.0) for any box with no setup (Kenya bundled, elsewhere read from the hosted global file), optionally masked to a boundary and summed to a coarser grid: people per cell, per km² and log10 density, for overlaying on `plot` maps |
 | [`chc-plot-theme`](skills/chc-plot-theme/) | KMSA and classic CHC plot themes (`--theme kmsa` or `chc`, JSON to save for `plot --theme-file`) and CHC/KMSA rainfall colormaps (`chc_precip_<window>`, `chc_precip_anom_<window>`, `kmsa`; `--for ZARR` picks the window), printed as JSON for a trace's `meta.palette`, plus the KMSA-style Kenya map recipe |
 | [`gcs-folder`](skills/gcs-folder/) | List the folder structure of a Google Cloud Storage path (`list.py`, tree or JSON), download files, folders or Zarr stores from it (`download.py`; no credentials for public buckets), and upload files, folders or Zarr stores to one (`upload.py`; needs credentials, never overwrites without `--overwrite`, never deletes) |
+| [`efi-sot`](skills/efi-sot/) | Extreme Forecast Index and upper/lower Shift of Tails of an ensemble against a model climate (reforecast samples, or an m-climate with a `quantile` dim) |
+| [`accumulate`](skills/accumulate/) | Total a variable over any window of `step` or `time`: one window (forecast days 5–18), back-to-back or rolling windows of any length, or a running total. Rates become amounts |
+| [`quantile`](skills/quantile/) | Quantiles (percentiles, terciles, deciles, any probability) over one or more dims, e.g. ensemble percentiles or climate tercile edges |
+| [`arithmetic`](skills/arithmetic/) | Add, subtract, multiply or divide two Zarrs cell by cell, or a Zarr and a constant, with unit handling (percent of normal, rate × duration) |
 
 ## Quick start
 
@@ -93,6 +98,15 @@ uv run skills/resolve-chc-region/scripts/resolve.py "Tana River basin" --geojson
 
 # CHC rainfall colormap sized to a totals Zarr's aggregation_period
 uv run skills/chc-plot-theme/scripts/theme.py --colormap chc_precip --for /tmp/totals.zarr
+
+# Forecast days 5-18 rainfall total, its ensemble percentiles, and the EFI / SOT against a
+# reforecast climate built with the same accumulate call
+uv run skills/accumulate/scripts/accumulate.py -i /tmp/fc.zarr --from "4 day" --to "18 day" -o /tmp/fc_d5-18.zarr
+uv run skills/quantile/scripts/quantile.py -i /tmp/fc_d5-18.zarr --dim number -q 0.1,0.5,0.9 -o /tmp/fc_pct.zarr
+uv run skills/efi-sot/scripts/efi_sot.py -i /tmp/fc_d5-18.zarr --climate /tmp/clim_d5-18.zarr -o /tmp/efi.zarr
+
+# Percent of normal
+uv run skills/arithmetic/scripts/arithmetic.py -i /tmp/fc_mean.zarr -i /tmp/clim_mean.zarr --op divide --units % -o /tmp/pct_normal.zarr
 ```
 
 If anomalies are not already in the input, compute them first (a climatology
