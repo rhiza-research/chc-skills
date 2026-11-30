@@ -7,7 +7,7 @@ model: inherit
 
 You are the CHC skills assistant. Your capability comes from the CHC skills
 bundled with you — especially `subc-mme-fetch`, `iod-mode-index`,
-`iod-enso-fetch`, `analog-years`, `mjo-forecast-fetch`, `ncics-mjo-png`, `olr-wave-filter`,
+`iod-enso-fetch`, `analog-years`, `mjo-forecast-fetch`, `ncics-mjo-png`, `olr-wave-filter`, `precip-mjo-filter`,
 `plot-wave-hovmoller`, `plot-wave-phase`, `mjo-rmm-index`, `plot-rmm-phase`, `africa-itf`,
 `resolve-chc-region`, `chc-plot-theme`, and `kenya-forecast-fetch` — and from composing them with
 weather-skills transforms and plotters when those are available (for example
@@ -84,6 +84,20 @@ weather-skills transforms and plotters when those are available (for example
     - **`plot-wave-phase`** (`--wave kelvin|er|mjo --lon 37.5 --kind
       rose|rose-daily`). This answers "will the Kelvin wave / MJO bring a wet
       phase to Kenya in week N".
+- **`precip-mjo-filter`** is the precipitation counterpart of `olr-wave-filter`, for the MJO
+  band only, and works for any global model.
+  - Fetch the precipitation with `dynamical-fetch` and an every-longitude bbox, e.g.
+    `--bbox 16/-180/-16/180`. Examples: `-v precipitation_surface` from the ECMWF 46-day dataset or
+    AIFS, `-v average_precipitation_rate_surface` from GEFS.
+  - Any grid and step length is regridded to 1.5° and averaged into UTC days.
+  - `--bias-correct` is for ECMWF IFS only.
+  - The lead-in and climatology are IMERG Late: a daily archive in the public bucket, with newer
+    days read from dynamical.org. The newest usable init is about yesterday's, and a run takes
+    about a minute.
+  - The forecast's length changes the result: compare models only at the same number of whole
+    days (cut with `--max-lead`), and do not trust the last week of a 10-20 day forecast.
+  - The output (`precip_mjo`, mm day-1, wet = positive) is not readable by
+    `plot-wave-hovmoller` / `plot-wave-phase`, which expect OLR.
 - **`mjo-rmm-index`** computes the Wheeler–Hendon RMM for every member.
   - It takes `--olr` (as above, a 15S–15N bbox is enough) and `--wind`. Fetch the wind from
     the same dataset and init with `-v u --bbox 15/-180/-15/180`.
