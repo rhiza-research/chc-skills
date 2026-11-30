@@ -67,7 +67,7 @@ from weather_skills_core.units import (
 )
 
 # Auto-populated by the version-bump CI workflow. Do not edit manually.
-_SKILL_VERSION = "0.0.5"
+_SKILL_VERSION = "0.0.6"
 
 _BASE_URL = "https://opendata.dwd.de/weather/nwp/icon-eps/grib"
 _FIELD_FILE = "icon-eps_global_icosahedral_single-level_{init}_{step:03d}_{folder}.grib2.bz2"
@@ -665,7 +665,7 @@ def fetch(
         if source == "archive":
             day = _archive_newest(folder0)
             if day is None:
-                raise DataError(f"the archive holds no {folder0} store.")
+                raise DataError(f"the archive holds no {folder0} store; use --source dwd.")
             print(f"Latest archived run: {day.replace('-', '')} 00 UTC", file=sys.stderr)
             print(day)
             return
@@ -688,7 +688,7 @@ def fetch(
             raise UsageError("the archive holds only 00 UTC runs; use --run 0.")
         day = _archive_newest(folder0)
         if day is None:
-            raise DataError(f"the archive holds no {folder0} store.")
+            raise DataError(f"the archive holds no {folder0} store; use --source dwd.")
         init = day.replace("-", "") + "00"
     else:
         published = _dwd_runs(run, folder0)
