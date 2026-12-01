@@ -113,7 +113,8 @@ weather-skills transforms and plotters when those are available (for example
   writes a forecast Zarr. Precip is already a rate (`mm day-1`), so do not
   run `deaccumulate` on it. `precip_downscaled` and `medium_range_precip`
   carry a one-week `aggregation_period`, so they are ready for period totals
-  without weekly aggregation.
+  without weekly aggregation. For daily events with members at ~0.05°, use
+  `precip_downscaled_daily_members`; `precip_downscaled_daily` is the mean.
 - **`ecmwf-04deg-fetch`** opens one CHC 0.4° ECMWF daily precip ensemble
   (101 members, 46 lead days) from the private Sheerwater archive (`--date`,
   `--bbox`, `--max-lead`; `--probe-latest` for the newest init) and writes a
