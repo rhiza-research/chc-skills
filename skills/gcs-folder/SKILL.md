@@ -2,7 +2,7 @@
 name: gcs-folder
 description: "Work with a Google Cloud Storage folder (gs://bucket/folder): list its folder structure as a tree or JSON, and upload local files, folders, figures or Zarr stores to it. Existing objects are never replaced unless asked, and nothing is ever deleted. Listing public buckets needs no credentials; private buckets and every upload need Google Cloud credentials. Use when the user asks what is in a bucket or Google Cloud folder, or to upload, save or share outputs to Google Cloud. Not Google Drive."
 license: MIT
-compatibility: "Requires Python 3.12 and uv. Uses the Google Cloud Storage API. Private buckets and uploads require Google Cloud credentials: GCLOUD_SERVICE_CREDENTIALS (the raw service-account key JSON), GOOGLE_APPLICATION_CREDENTIALS (a service-account JSON file path), Application Default Credentials from `gcloud auth application-default login`, or a `gcloud auth login` session with the gcloud CLI on PATH."
+compatibility: "Requires Python 3.12 and uv. Uses the Google Cloud Storage API. Private buckets and uploads require Google Cloud credentials: GCLOUD_SERVICE_CREDENTIALS (the raw JSON of a service-account key, or of the authorized_user application_default_credentials.json of a personal login), GOOGLE_APPLICATION_CREDENTIALS (the path of such a file), Application Default Credentials from `gcloud auth application-default login`, or a `gcloud auth login` session with the gcloud CLI on PATH."
 allowed-tools: Bash(uv run ${CLAUDE_SKILL_DIR}/scripts/list.py *)
 metadata:
   catalog-group: agent-tooling
@@ -10,9 +10,9 @@ metadata:
     primaryEnv: GCLOUD_SERVICE_CREDENTIALS
     envVars:
       - name: GCLOUD_SERVICE_CREDENTIALS
-        description: Full contents of a GCP service-account key JSON with access to the bucket (roles/storage.objectViewer to list, roles/storage.objectUser to upload).
+        description: Full contents of a GCP service-account key JSON, or of the application_default_credentials.json (type authorized_user) that `gcloud auth application-default login` writes. The account needs roles/storage.objectViewer on the bucket to list and roles/storage.objectUser to upload. Prefer a service account limited to the bucket; a personal login reaches everything its account can in Google Cloud.
       - name: GOOGLE_APPLICATION_CREDENTIALS
-        description: Path to a GCP service-account JSON file with that access. Used only if GCLOUD_SERVICE_CREDENTIALS is unset.
+        description: Path to a JSON file of either type with that access. Used only if GCLOUD_SERVICE_CREDENTIALS is unset.
 ---
 
 # gcs-folder
@@ -53,7 +53,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/upload.py PATH [PATH ...] --dest gs://BUCKET[
 - Never print a credential value.
 
 ### Errors
-- Exit 1 — no credentials or access denied (the message lists the ways to authenticate); bucket or folder not found; objects already there; a transport failure (an interrupted upload says how many files went up, and `--overwrite` completes it).
+- Exit 1 — no credentials, an unusable credential JSON, an expired or revoked login, or access denied (the message lists the ways to authenticate); bucket or folder not found; objects already there; a transport failure (an interrupted upload says how many files went up, and `--overwrite` completes it).
 - Exit 2 — not a `gs://` path; a file given to `list.py`; a local path that is missing, empty, a drive root, or holds a symbolic link; two paths with the same name; an out-of-range number.
 
 ### Example

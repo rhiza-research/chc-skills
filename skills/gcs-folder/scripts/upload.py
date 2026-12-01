@@ -29,8 +29,9 @@ _URI_RE = re.compile(r"gs://([a-z0-9][a-z0-9._-]{1,220}[a-z0-9])(?:/(.*))?", re.
 _ROOT_METADATA = ("zarr.json", ".zmetadata", ".zgroup", ".zattrs")
 
 _AUTH_MSG = (
-    "Set GCLOUD_SERVICE_CREDENTIALS to the full service-account key JSON (no file needed), "
-    "GOOGLE_APPLICATION_CREDENTIALS to a service-account JSON file path, or run "
+    "Set GCLOUD_SERVICE_CREDENTIALS to the full JSON of a service-account key or of an "
+    "application_default_credentials.json (no file needed), GOOGLE_APPLICATION_CREDENTIALS to "
+    "the path of such a file, or run "
     "`gcloud auth application-default login` (a plain `gcloud auth login` also works when "
     "the gcloud CLI is on PATH). The account must be allowed to list and create objects in "
     "the bucket, and to delete them for --overwrite (roles/storage.objectUser)."
@@ -70,25 +71,40 @@ def _gcloud_token():
     return result.stdout.strip() or None
 
 
+def _key_credentials(info: dict):
+    """Credentials from a service-account key, or from the authorized_user login file that
+    `gcloud auth application-default login` writes. Other types raise ValueError: they can
+    name URLs or commands to run."""
+    import google.oauth2.credentials
+    import google.oauth2.service_account
+
+    kind = info.get("type")
+    if kind == "service_account":
+        return google.oauth2.service_account.Credentials.from_service_account_info(
+            info, scopes=["https://www.googleapis.com/auth/cloud-platform"]
+        )
+    if kind == "authorized_user":
+        # The scopes were fixed at login; asking for others fails.
+        return google.oauth2.credentials.Credentials.from_authorized_user_info(info)
+    raise ValueError("unsupported credential type")
+
+
 def _credentials():
-    """Service-account key JSON, else Application Default Credentials, else the gcloud
+    """The key JSON in GCLOUD_SERVICE_CREDENTIALS, else Application Default Credentials, else the gcloud
     login, else None (no credentials found)."""
     import google.auth
     import google.auth.exceptions
     import google.oauth2.credentials
-    import google.oauth2.service_account
 
     raw = os.environ.get(_CREDENTIAL_ENV, "").strip()
     if raw:
-        # ValueError covers both malformed JSON and a JSON that is not a usable key; its
-        # text can quote key material, so it is not shown.
+        # The error text can quote key material, so it is not shown.
         try:
-            return google.oauth2.service_account.Credentials.from_service_account_info(
-                json.loads(raw), scopes=["https://www.googleapis.com/auth/cloud-platform"]
-            )
+            return _key_credentials(json.loads(raw))
         except (ValueError, TypeError, AttributeError):
             raise DataError(
-                f"{_CREDENTIAL_ENV} does not hold a valid service-account key JSON."
+                f"{_CREDENTIAL_ENV} does not hold a valid service-account key JSON or "
+                "application_default_credentials.json (type authorized_user)."
             ) from None
     try:
         creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
