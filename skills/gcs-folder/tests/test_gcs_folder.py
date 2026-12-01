@@ -292,3 +292,37 @@ def test_upload_bucket_errors(fails, uploader, tmp_path, bucket, match):
     (tmp_path / "a.txt").write_bytes(b"a")
     with fails(DataError, match):
         uploader(FakeClient(), tmp_path / "a.txt", "--dest", f"gs://{bucket}/d")
+
+
+_USER_KEY = {
+    "type": "authorized_user",
+    "client_id": "id",
+    "client_secret": "SECRET",
+    "refresh_token": "SECRET",
+}
+
+
+@pytest.mark.parametrize("script", ["list", "upload"])
+def test_authorized_user_secret(monkeypatch, script):
+    monkeypatch.setenv("GCLOUD_SERVICE_CREDENTIALS", json.dumps(_USER_KEY))
+    creds = load_skill("gcs-folder", script)._credentials()
+    assert creds.refresh_token == "SECRET"
+    assert creds.scopes is None
+
+
+@pytest.mark.parametrize("script", ["list", "upload"])
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "not json SECRET",
+        "[]",
+        '{"type": "service_account", "private_key": "SECRET"}',
+        json.dumps({k: v for k, v in _USER_KEY.items() if k != "client_id"}),
+        '{"type": "external_account", "credential_source": {"url": "http://SECRET"}}',
+    ],
+)
+def test_unusable_secret_is_refused_and_not_shown(monkeypatch, script, raw):
+    monkeypatch.setenv("GCLOUD_SERVICE_CREDENTIALS", raw)
+    with pytest.raises(DataError, match="does not hold a valid") as exc_info:
+        load_skill("gcs-folder", script)._credentials()
+    assert "SECRET" not in str(exc_info.value)
