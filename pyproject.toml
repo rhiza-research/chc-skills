@@ -28,6 +28,7 @@ dev = [
     "scipy",
     "matplotlib>=3.8",
     "pillow",
+    "google-auth",
 ]
 
 [tool.uv.sources]
