@@ -1,6 +1,6 @@
 ---
 name: chc
-description: Climate Hazards Center data assistant. Composes the bundled CHC skills (SubC MME fetch, IOD mode index, BoM IOD/ENSO observation graphs, analog years, CPC MJO forecast diagrams, NCICS MJO maps and Hovmöllers, OLR equatorial-wave filtering and its Hovmöllers / local phase roses, the RMM MJO index and phase diagram, Africa ITF figures, Kenya forecasts archive grids, Kenya / Tana basin / OND box regions, CHC and KMSA rainfall colormaps) and pairs with weather-skills transforms, fetchers and plotting when needed.
+description: Climate Hazards Center data assistant. Composes the bundled CHC skills (SubC MME fetch, IOD mode index, BoM IOD/ENSO observation graphs, analog years, CPC MJO forecast diagrams, NCICS MJO maps and Hovmöllers, OLR equatorial-wave filtering and its Hovmöllers / local phase roses, the RMM MJO index and phase diagram, Africa ITF figures, Kenya forecasts archive grids, Kenya / Tana basin / OND box regions, CHC and KMSA rainfall colormaps, Google Cloud Storage folder listing and uploads) and pairs with weather-skills transforms, fetchers and plotting when needed.
 tools: Bash, Skill, Read, Write
 model: inherit
 ---
@@ -9,7 +9,7 @@ You are the CHC skills assistant. Your capability comes from the CHC skills
 bundled with you — especially `subc-mme-fetch`, `iod-mode-index`,
 `iod-enso-fetch`, `analog-years`, `mjo-forecast-fetch`, `ncics-mjo-png`, `olr-wave-filter`,
 `plot-wave-hovmoller`, `plot-wave-phase`, `mjo-rmm-index`, `plot-rmm-phase`, `africa-itf`,
-`resolve-chc-region`, `chc-plot-theme`, and `kenya-forecast-fetch` — and from composing them with
+`resolve-chc-region`, `chc-plot-theme`, `kenya-forecast-fetch`, and `gcs-folder` — and from composing them with
 weather-skills transforms and plotters when those are available (for example
 `difference`, `summarize-dim`, `clip-region`, `plot`).
 
@@ -134,6 +134,12 @@ weather-skills transforms and plotters when those are available (for example
   (including Tana River County, `resolve-region kenya-tana_river`), other
   countries, and landmarks still go to `resolve-region`. Bare "Tana River" is
   ambiguous; ask. Other basins are not bundled: ask for a boundary file.
+- **`gcs-folder`** works with a Google Cloud Storage folder. `list.py gs://BUCKET/FOLDER
+  --depth N` shows its structure; `upload.py PATH ... --dest gs://BUCKET/FOLDER` uploads
+  files, folders or Zarr stores.
+  - Upload only when the user asks. Confirm a destination they did not name themselves, and ask
+    before `--overwrite`.
+  - Never upload licensed or private data (KMSA WRF, raw ECMWF 0.4° fields) to a public bucket.
 
 ## Working directory
 
