@@ -5,7 +5,8 @@ Indian Ocean Dipole (IOD) analysis, analog years, BoM IOD/ENSO observation
 graphs, CPC MJO forecast diagrams, NCICS MJO / equatorial-wave maps and
 Hovmöllers, OLR equatorial-wave filtering and the RMM MJO index computed from
 a forecast (with Hovmöller, phase-rose and phase-diagram plots), Africa ITF
-position figures, and the DWD ICON-EPS ensemble regridded from its triangular grid. Built on
+position figures, the DWD ICON-EPS ensemble regridded from its triangular grid, and a weighted
+multi-model grand ensemble. Built on
 [`weather-skills-core`](https://github.com/weather-skills/weather-skills-core)
 (`>=0.1.1` from PyPI).
 
@@ -27,6 +28,7 @@ position figures, and the DWD ICON-EPS ensemble regridded from its triangular gr
 | [`plot-rmm-phase`](skills/plot-rmm-phase/) | RMM phase-space diagram of `mjo-rmm-index` output: members on chosen days, ensemble-mean track, observed and BoM tracks |
 | [`africa-itf`](skills/africa-itf/) | Fetch the latest NOAA/CPC Africa ITF / ITCZ figure: the continental position map (`--location africa`, default) or the west/east latitude-vs-dekad time series (`west-africa`, `east-africa`, not maps; CPC uses both terms) |
 | [`kenya-forecast-fetch`](skills/kenya-forecast-fetch/) | Fetch a published KMSA / Rhiza Kenya forecast grid for one init: native ECMWF S2S precip (~1.5°, 101 members), its ~0.05° weekly and daily downscales (daily as ensemble mean or 101 members), S2S temperatures, humidity and winds, medium-range precip, or GEFS. No credentials |
+| [`ensemble-blend`](skills/ensemble-blend/) | Pool two or more model ensembles into one grand ensemble with a weight per model (optionally per week): an equal-weight ensemble whose members repeat in proportion to `w_k / N_k`, or every member once with a `member_weight` coord. For multi-model exceedance probabilities, quantiles and spread |
 | [`icon-eps-fetch`](skills/icon-eps-fetch/) | Fetch a DWD ICON-EPS global run (40 members, to 7.5 days: precip, 2 m temperature/dewpoint/humidity, 10 m winds and gusts, cloud cover, surface pressure), regridded from ICON's triangular grid to a regular lat/lon grid. No credentials; past 00 UTC runs over Africa come from the `gs://africa-forecasting-data` archive, the newest from DWD (which keeps only ~24 h) |
 | [`ecmwf-04deg-fetch`](skills/ecmwf-04deg-fetch/) | Fetch one CHC-standardized ECMWF 0.4° daily precip ensemble (101 members, 46 lead days) from the private `gs://sheerwater-datalake/ecmwf-0_4/forecast/` archive, reading only the `--bbox` chunks (zarr, concurrently). Needs Google Cloud credentials; licensed data, keep it private |
 | [`resolve-chc-region`](skills/resolve-chc-region/) | Bbox and boundary polygon for the Tana River basin, Kenya's KNSDI national outline (plus county lines), the Kenya OND briefing box, and East Africa clipped at 15°S, in the same shape as `resolve-region` |
