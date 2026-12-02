@@ -42,10 +42,14 @@ class FakeClient:
         self.objects = {name: b"x" * 10 for name in objects}
         self.fail = fail  # key whose upload raises
         self.order = []
+        self.generations = {}
 
     def _blob(self, name):
         return SimpleNamespace(
-            name=name, size=len(self.objects[name]), updated=datetime(2026, 11, 1, tzinfo=UTC)
+            name=name,
+            size=len(self.objects[name]),
+            generation=self.generations.get(name, 1),
+            updated=datetime(2026, 11, 1, tzinfo=UTC),
         )
 
     def list_blobs(self, bucket, prefix="", delimiter=None):
@@ -78,11 +82,25 @@ class FakeClient:
             self.objects[key] = Path(path).read_bytes()
             self.order.append(key)
 
+        def download_to_filename(key, generation, path, checksum):
+            if key == self.fail:
+                Path(path).write_bytes(b"trunc")
+                raise ApiError(503)
+            if generation != self.generations.get(key, 1):
+                raise ApiError(404)
+            Path(path).write_bytes(self.objects[key])
+            self.order.append(key)
+
+        def blob(key, generation=None):
+            return SimpleNamespace(
+                upload_from_filename=lambda path, **kw: upload_from_filename(key, path, **kw),
+                download_to_filename=lambda path, **kw: download_to_filename(
+                    key, generation, path, **kw
+                ),
+            )
+
         return SimpleNamespace(
-            get_blob=lambda key: self._blob(key) if key in self.objects else None,
-            blob=lambda key: SimpleNamespace(
-                upload_from_filename=lambda path, **kw: upload_from_filename(key, path, **kw)
-            ),
+            get_blob=lambda key: self._blob(key) if key in self.objects else None, blob=blob
         )
 
 
@@ -202,6 +220,12 @@ def test_zarr_root_metadata_goes_last(uploader, store):
     uploader(client, store, "--dest", "gs://bkt/d")
     assert client.order[-1] == "d/fc.zarr/zarr.json"
     assert len(client.order) == 3
+
+
+def test_nested_zarr_root_metadata_goes_last(uploader, store, tmp_path):
+    client = FakeClient()
+    uploader(client, tmp_path, "--dest", "gs://bkt/d")
+    assert client.order[-1] == f"d/{tmp_path.name}/fc.zarr/zarr.json"
 
 
 def test_existing_object_stops_the_whole_upload(fails, uploader, tmp_path):
@@ -326,3 +350,101 @@ def test_unusable_secret_is_refused_and_not_shown(monkeypatch, script, raw):
     with pytest.raises(DataError, match="does not hold a valid") as exc_info:
         load_skill("gcs-folder", script)._credentials()
     assert "SECRET" not in str(exc_info.value)
+
+
+@pytest.fixture
+def downloader(monkeypatch):
+    mod = load_skill("gcs-folder", "download")
+
+    def run(client, *argv):
+        monkeypatch.setattr(mod, "_client", lambda: client)
+        run_skill(mod.download, *[str(a) for a in argv])
+
+    return run
+
+
+def _tree(root):
+    return sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
+
+
+def test_download_file_folder_and_zarr(downloader, tmp_path, capsys):
+    client = FakeClient(OBJECTS)
+    downloader(client, "gs://bkt/top.txt", "gs://bkt/a", "--dest", tmp_path / "d")
+    assert _tree(tmp_path / "d") == [
+        "a/b/deep.txt",
+        "a/one.png",
+        "a/x.zarr/tp/c/0",
+        "a/x.zarr/zarr.json",
+        "top.txt",
+    ]
+    assert client.order[-1] == "a/x.zarr/zarr.json"
+    assert capsys.readouterr().out.split() == [str(tmp_path / "d" / n) for n in ("top.txt", "a")]
+
+
+def test_download_a_zarr_by_its_uri(downloader, tmp_path):
+    downloader(FakeClient(OBJECTS), "gs://bkt/a/x.zarr/", "--dest", tmp_path)
+    assert _tree(tmp_path / "x.zarr") == ["tp/c/0", "zarr.json"]
+
+
+def test_download_existing_file_stops_everything(fails, downloader, tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "a" / "one.png").write_bytes(b"mine")
+    client = FakeClient(OBJECTS)
+    with fails(DataError, "already there"):
+        downloader(client, "gs://bkt/a", "--dest", tmp_path)
+    assert client.order == []
+    downloader(client, "gs://bkt/a", "--dest", tmp_path, "--overwrite")
+    assert (tmp_path / "a" / "one.png").read_bytes() == b"x" * 10
+
+
+def test_download_refuses_to_mix_zarr_stores(fails, downloader, tmp_path):
+    (tmp_path / "x.zarr" / "old").mkdir(parents=True)
+    (tmp_path / "x.zarr" / "old" / "0").write_bytes(b"old")
+    client = FakeClient(OBJECTS)
+    with fails(DataError, "mix two stores"):
+        downloader(client, "gs://bkt/a/x.zarr", "--dest", tmp_path)
+    with fails(DataError, "mix two stores"):
+        downloader(client, "gs://bkt/a/x.zarr", "--dest", tmp_path, "--overwrite")
+    assert client.order == []
+
+
+def test_download_dry_run_saves_nothing(downloader, tmp_path, capsys):
+    downloader(FakeClient(OBJECTS), "gs://bkt/a", "--dest", tmp_path / "d", "--dry-run")
+    assert not (tmp_path / "d").exists()
+    assert "Would download 4 files" in capsys.readouterr().err
+
+
+def test_failed_download_leaves_no_partial_files(fails, downloader, tmp_path):
+    client = FakeClient(OBJECTS, fail="a/x.zarr/tp/c/0")
+    with fails(DataError, "--overwrite to complete"):
+        downloader(client, "gs://bkt/a/x.zarr", "--dest", tmp_path)
+    assert _tree(tmp_path) == []
+
+
+def test_object_replaced_during_download(tmp_path):
+    mod = load_skill("gcs-folder", "download")
+    client = FakeClient(OBJECTS)
+    client.generations["top.txt"] = 2  # replaced after it was listed as generation 1
+    item = mod.Item("bkt/top.txt", 1, 10, tmp_path / "top.txt", False)
+    with pytest.raises(DataError, match="replaced or deleted"):
+        mod.download_all(client, [item], 1)
+    assert _tree(tmp_path) == []
+
+
+@pytest.mark.parametrize(
+    "objects,uri,error,match",
+    [
+        (OBJECTS, "gs://bkt/nope", DataError, "nothing to download"),
+        (["e/"], "gs://bkt/e", DataError, "nothing to download"),
+        (["f/../../evil"], "gs://bkt/f", DataError, "cannot be saved"),
+        (["f//x"], "gs://bkt/f", DataError, "cannot be saved"),
+        (["f/a", "f/a/b"], "gs://bkt/f", DataError, "needs a folder"),
+        (OBJECTS, "gs://missing/x", DataError, "does not exist"),
+        (OBJECTS, "gs://private/x", DataError, "access denied"),
+        (OBJECTS, "bkt/x", UsageError, "not a gs://"),
+    ],
+)
+def test_download_errors(fails, downloader, tmp_path, objects, uri, error, match):
+    with fails(error, match):
+        downloader(FakeClient(objects), uri, "--dest", tmp_path)
+    assert _tree(tmp_path) == []

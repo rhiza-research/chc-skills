@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import warnings
 
 from weather_skills_core import DataError, UsageError, weather_skill
 
@@ -94,7 +95,13 @@ def _credentials():
                 "application_default_credentials.json (type authorized_user)."
             ) from None
     try:
-        creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+        with warnings.catch_warnings():
+            # Object reads and writes bill the bucket's project, so a personal login needs
+            # no quota project; the warning would only add noise.
+            warnings.filterwarnings("ignore", message=".*without a quota project")
+            creds, _ = google.auth.default(
+                scopes=["https://www.googleapis.com/auth/cloud-platform"]
+            )
         return creds
     except google.auth.exceptions.DefaultCredentialsError:
         token = _gcloud_token()

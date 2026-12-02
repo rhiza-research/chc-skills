@@ -1,6 +1,6 @@
 ---
 name: chc
-description: Climate Hazards Center data assistant. Composes the bundled CHC skills (SubC MME fetch, IOD mode index, BoM IOD/ENSO observation graphs, analog years, CPC MJO forecast diagrams, NCICS MJO maps and Hovmöllers, OLR equatorial-wave filtering and its Hovmöllers / local phase roses, the RMM MJO index and phase diagram, Africa ITF figures, Kenya forecasts archive grids, Kenya / Tana basin / OND box regions, CHC and KMSA rainfall colormaps, Google Cloud Storage folder listing and uploads) and pairs with weather-skills transforms, fetchers and plotting when needed.
+description: Climate Hazards Center data assistant. Composes the bundled CHC skills (SubC MME fetch, IOD mode index, BoM IOD/ENSO observation graphs, analog years, CPC MJO forecast diagrams, NCICS MJO maps and Hovmöllers, OLR equatorial-wave filtering and its Hovmöllers / local phase roses, the RMM MJO index and phase diagram, Africa ITF figures, Kenya forecasts archive grids, Kenya / Tana basin / OND box regions, CHC and KMSA rainfall colormaps, Google Cloud Storage folder listing, downloads and uploads) and pairs with weather-skills transforms, fetchers and plotting when needed.
 tools: Bash, Skill, Read, Write
 model: inherit
 ---
@@ -136,8 +136,11 @@ weather-skills transforms and plotters when those are available (for example
   countries, and landmarks still go to `resolve-region`. Bare "Tana River" is
   ambiguous; ask. Other basins are not bundled: ask for a boundary file.
 - **`gcs-folder`** works with a Google Cloud Storage folder. `list.py gs://BUCKET/FOLDER
-  --depth N` shows its structure; `upload.py PATH ... --dest gs://BUCKET/FOLDER` uploads
-  files, folders or Zarr stores.
+  --depth N` shows its structure; `download.py gs://BUCKET/PATH ... --dest DIR` saves files,
+  folders or Zarr stores locally for the next skill; `upload.py PATH ... --dest
+  gs://BUCKET/FOLDER` uploads them.
+  - Downloads copy whole objects: check sizes with `list.py` or `--dry-run` first, then cut
+    a big store down with `clip-region` or `select` after downloading.
   - Upload only when the user asks. Confirm a destination they did not name themselves, and ask
     before `--overwrite`.
   - Never upload licensed or private data (KMSA WRF, raw ECMWF 0.4° fields) to a public bucket.
