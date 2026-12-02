@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import warnings
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import NamedTuple
@@ -36,6 +37,12 @@ _AUTH_MSG = (
     "the gcloud CLI is on PATH). The account must be allowed to list and create objects in "
     "the bucket, and to delete them for --overwrite (roles/storage.objectUser)."
 )
+
+
+def is_root_metadata(path: str) -> bool:
+    """True for the root metadata of a Zarr store: ``.../x.zarr/zarr.json`` and the like."""
+    parts = path.split("/")
+    return len(parts) >= 2 and parts[-2].endswith(".zarr") and parts[-1] in _ROOT_METADATA
 
 
 class Item(NamedTuple):
@@ -107,7 +114,13 @@ def _credentials():
                 "application_default_credentials.json (type authorized_user)."
             ) from None
     try:
-        creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+        with warnings.catch_warnings():
+            # Object reads and writes bill the bucket's project, so a personal login needs
+            # no quota project; the warning would only add noise.
+            warnings.filterwarnings("ignore", message=".*without a quota project")
+            creds, _ = google.auth.default(
+                scopes=["https://www.googleapis.com/auth/cloud-platform"]
+            )
         return creds
     except google.auth.exceptions.DefaultCredentialsError:
         token = _gcloud_token()
@@ -158,10 +171,9 @@ def plan(paths: list[str], folder: str) -> tuple[list[Item], list[str]]:
             files += [Path(base) / name for name in names]
         if not files:
             raise UsageError(f"{raw} holds no files.")
-        is_zarr = path.suffix == ".zarr"
         for file in sorted(files):
             rel = file.relative_to(path).as_posix()
-            items.append(Item(file, f"{root}/{rel}", is_zarr and rel in _ROOT_METADATA))
+            items.append(Item(file, f"{root}/{rel}", is_root_metadata(f"{path.name}/{rel}")))
         roots.append(f"{root}/")
     keys = [item.key for item in items]
     if len(set(keys)) < len(keys):
