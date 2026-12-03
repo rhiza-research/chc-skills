@@ -326,8 +326,9 @@ _USER_KEY = {
 }
 
 
-@pytest.mark.parametrize("script", ["list", "upload"])
+@pytest.mark.parametrize("script", ["list", "upload", "download"])
 def test_authorized_user_secret(monkeypatch, script):
+    monkeypatch.delenv("GCLOUD_PERSONAL_CREDENTIALS", raising=False)
     monkeypatch.setenv("GCLOUD_SERVICE_CREDENTIALS", json.dumps(_USER_KEY))
     creds = load_skill("gcs-folder", script)._credentials()
     assert creds.refresh_token == "SECRET"
@@ -448,3 +449,25 @@ def test_download_errors(fails, downloader, tmp_path, objects, uri, error, match
     with fails(error, match):
         downloader(FakeClient(objects), uri, "--dest", tmp_path)
     assert _tree(tmp_path) == []
+
+
+@pytest.mark.parametrize("script", ["list", "upload", "download"])
+def test_personal_credentials_secret(monkeypatch, script):
+    monkeypatch.delenv("GCLOUD_SERVICE_CREDENTIALS", raising=False)
+    monkeypatch.setenv("GCLOUD_PERSONAL_CREDENTIALS", json.dumps(_USER_KEY))
+    assert load_skill("gcs-folder", script)._credentials().refresh_token == "SECRET"
+
+
+def test_service_credentials_come_first(monkeypatch):
+    monkeypatch.setenv("GCLOUD_SERVICE_CREDENTIALS", "not json")
+    monkeypatch.setenv("GCLOUD_PERSONAL_CREDENTIALS", json.dumps(_USER_KEY))
+    with pytest.raises(DataError, match="GCLOUD_SERVICE_CREDENTIALS does not hold"):
+        load_skill("gcs-folder", "upload")._credentials()
+
+
+def test_bad_personal_credentials_are_named(monkeypatch):
+    monkeypatch.delenv("GCLOUD_SERVICE_CREDENTIALS", raising=False)
+    monkeypatch.setenv("GCLOUD_PERSONAL_CREDENTIALS", "SECRET")
+    with pytest.raises(DataError, match="GCLOUD_PERSONAL_CREDENTIALS does not hold") as exc_info:
+        load_skill("gcs-folder", "list")._credentials()
+    assert "SECRET" not in str(exc_info.value)
