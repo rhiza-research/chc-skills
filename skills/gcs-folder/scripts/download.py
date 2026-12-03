@@ -25,14 +25,17 @@ from weather_skills_core import DataError, UsageError, weather_skill
 # Auto-populated by the version-bump CI workflow. Do not edit manually.
 _SKILL_VERSION = "0.0.1"
 
-_CREDENTIAL_ENV = "GCLOUD_SERVICE_CREDENTIALS"
+# Secrets holding a key JSON, checked in this order: a service account (the name runners
+# store the shared key under), then a personal login.
+_CREDENTIAL_ENVS = ("GCLOUD_SERVICE_CREDENTIALS", "GCLOUD_PERSONAL_CREDENTIALS")
 # A store is readable once its root metadata is there, so these come down last.
 _ROOT_METADATA = ("zarr.json", ".zmetadata", ".zgroup", ".zattrs")
 _URI_RE = re.compile(r"gs://([a-z0-9][a-z0-9._-]{1,220}[a-z0-9])(?:/(.*))?", re.DOTALL)
 
 _AUTH_MSG = (
-    "Set GCLOUD_SERVICE_CREDENTIALS to the full JSON of a service-account key or of an "
-    "application_default_credentials.json (no file needed), GOOGLE_APPLICATION_CREDENTIALS to "
+    "Set GCLOUD_SERVICE_CREDENTIALS to the full JSON of a service-account key, or "
+    "GCLOUD_PERSONAL_CREDENTIALS to that of an application_default_credentials.json (no file "
+    "needed), GOOGLE_APPLICATION_CREDENTIALS to "
     "the path of such a file, or run "
     "`gcloud auth application-default login` (a plain `gcloud auth login` also works when "
     "the gcloud CLI is on PATH). The account needs read access to the bucket "
@@ -84,20 +87,22 @@ def _key_credentials(info: dict):
 
 
 def _credentials():
-    """The key JSON in GCLOUD_SERVICE_CREDENTIALS, else Application Default Credentials, else the gcloud
+    """The key JSON in GCLOUD_SERVICE_CREDENTIALS or GCLOUD_PERSONAL_CREDENTIALS, else Application Default Credentials, else the gcloud
     login, else None (no credentials found)."""
     import google.auth
     import google.auth.exceptions
     import google.oauth2.credentials
 
-    raw = os.environ.get(_CREDENTIAL_ENV, "").strip()
-    if raw:
+    for name in _CREDENTIAL_ENVS:
+        raw = os.environ.get(name, "").strip()
+        if not raw:
+            continue
         # The error text can quote key material, so it is not shown.
         try:
             return _key_credentials(json.loads(raw))
         except (ValueError, TypeError, AttributeError):
             raise DataError(
-                f"{_CREDENTIAL_ENV} does not hold a valid service-account key JSON or "
+                f"{name} does not hold a valid service-account key JSON or "
                 "application_default_credentials.json (type authorized_user)."
             ) from None
     try:

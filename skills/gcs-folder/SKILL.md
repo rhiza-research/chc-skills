@@ -2,7 +2,7 @@
 name: gcs-folder
 description: "Work with a Google Cloud Storage folder (gs://bucket/folder): list its folder structure as a tree or JSON, download files, folders or Zarr stores from it, and upload local files, folders, figures or Zarr stores to it. Existing files are never replaced unless asked, and nothing is ever deleted. Listing and downloading from public buckets needs no credentials; private buckets and every upload need Google Cloud credentials. Use when the user asks what is in a bucket or Google Cloud folder, wants data from one, or wants to upload, save or share outputs to Google Cloud. Not Google Drive."
 license: MIT
-compatibility: "Requires Python 3.12 and uv. Uses the Google Cloud Storage API. Private buckets and uploads require Google Cloud credentials: GCLOUD_SERVICE_CREDENTIALS (the raw JSON of a service-account key, or of the authorized_user application_default_credentials.json of a personal login), GOOGLE_APPLICATION_CREDENTIALS (the path of such a file), Application Default Credentials from `gcloud auth application-default login`, or a `gcloud auth login` session with the gcloud CLI on PATH."
+compatibility: "Requires Python 3.12 and uv. Uses the Google Cloud Storage API. Private buckets and uploads require Google Cloud credentials: GCLOUD_SERVICE_CREDENTIALS (the raw JSON of a service-account key), GCLOUD_PERSONAL_CREDENTIALS (the raw JSON of the authorized_user application_default_credentials.json of a personal login), GOOGLE_APPLICATION_CREDENTIALS (the path of such a file), Application Default Credentials from `gcloud auth application-default login`, or a `gcloud auth login` session with the gcloud CLI on PATH."
 allowed-tools: Bash(uv run ${CLAUDE_SKILL_DIR}/scripts/list.py *) Bash(uv run ${CLAUDE_SKILL_DIR}/scripts/download.py *)
 metadata:
   catalog-group: agent-tooling
@@ -10,9 +10,11 @@ metadata:
     primaryEnv: GCLOUD_SERVICE_CREDENTIALS
     envVars:
       - name: GCLOUD_SERVICE_CREDENTIALS
-        description: Full contents of a GCP service-account key JSON, or of the application_default_credentials.json (type authorized_user) that `gcloud auth application-default login` writes. The account needs roles/storage.objectViewer on the bucket to list and download, and roles/storage.objectUser to upload. Prefer a service account limited to the bucket; a personal login reaches everything its account can in Google Cloud.
+        description: Full contents of a GCP service-account key JSON, or of the application_default_credentials.json (type authorized_user) that `gcloud auth application-default login` writes. The account needs roles/storage.objectViewer on the bucket to list and download, and roles/storage.objectUser to upload. Prefer a service account limited to the bucket. Used first when set.
+      - name: GCLOUD_PERSONAL_CREDENTIALS
+        description: Full contents of the application_default_credentials.json (type authorized_user) that `gcloud auth application-default login` writes, for a personal Google account with that access. It reaches everything the account can in Google Cloud, so keep it only where you would keep your password. Used only if GCLOUD_SERVICE_CREDENTIALS is unset.
       - name: GOOGLE_APPLICATION_CREDENTIALS
-        description: Path to a JSON file of either type with that access. Used only if GCLOUD_SERVICE_CREDENTIALS is unset.
+        description: Path to a JSON file of either type with that access. Used only if neither key JSON variable is set.
 ---
 
 # gcs-folder
