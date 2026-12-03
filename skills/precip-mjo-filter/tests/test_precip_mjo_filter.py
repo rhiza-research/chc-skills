@@ -129,6 +129,63 @@ def test_eastward_wave_kept_westward_removed(mod, tmp_path):
     assert 0.6 < float(obs.std()) / float(truth.std()) < 1.4
 
 
+def _uniform(times, lons, period=40):
+    """The same oscillation at every longitude (zonal wavenumber 0)."""
+    t = (pd.DatetimeIndex(times) - pd.Timestamp("2000-01-01")).days.values[:, None]
+    return 3.0 * np.cos(2 * np.pi * t / period) + 0 * np.asarray(lons)[None, :]
+
+
+@pytest.mark.parametrize(
+    ("signal", "east_west", "tight", "k0"),
+    [
+        ("east", (5, None), (0.7, None), (None, 0.1)),
+        ("west", (None, 0.2), (None, None), (None, None)),
+        ("standing", (0.7, 1.4), (None, None), (None, 0.1)),
+        ("uniform", (None, None), (None, 0.3), (0.8, None)),
+    ],
+)
+def test_mjo_check(mod, tmp_path, capsys, signal, east_west, tight, k0):
+    signals = {
+        "east": lambda t, x: _wave(t, x, 2, 40),
+        "west": lambda t, x: _wave(t, x, -2, 40),
+        "standing": lambda t, x: _wave(t, x, 2, 40) + _wave(t, x, -2, 40),
+        "uniform": _uniform,
+    }
+    mod.TEST_SIGNAL = signals[signal]
+    result = _run(
+        mod, tmp_path, _forecast(tmp_path, n_step=20), tmp_path / "c.zarr", "--leadin-days", "500"
+    )
+    assert "MJO check, 5S-5N (last 90 observed days" in capsys.readouterr().err
+    assert result["precip_mjo_tight_5s5n"].dims == ("number", "time", "longitude")
+    assert result["precip_mjo_westward_5s5n"].sizes["time"] == result.sizes["time"]
+    observed = {
+        name: float(result[f"mjo_check_{name}"].sel(check_window="observed").mean())
+        for name in ("east_west_ratio", "tight_ratio", "k0_share")
+    }
+    for name, (lo, hi) in (
+        ("east_west_ratio", east_west),
+        ("tight_ratio", tight),
+        ("k0_share", k0),
+    ):
+        if lo is not None:
+            assert observed[name] > lo, (name, observed)
+        if hi is not None:
+            assert observed[name] < hi, (name, observed)
+    assert result["mjo_check_tight_ratio"].sel(check_window="climate").notnull().all()
+
+
+def test_check_skipped_for_short_forecast(mod, tmp_path):
+    result = _run(mod, tmp_path, _forecast(tmp_path), tmp_path / "c.zarr")
+    assert result["mjo_check_east_west_ratio"].sel(check_window="forecast").isnull().all()
+
+
+@pytest.mark.parametrize("band", ["1-5", "5-1/30-96", "1-5/30-200", "a-b/c-d"])
+def test_bad_tight_band(mod, tmp_path, band):
+    with pytest.raises(SystemExit) as exc:
+        _run(mod, tmp_path, _forecast(tmp_path), tmp_path / "w.zarr", "--tight-band", band)
+    assert exc.value.code == 2
+
+
 def test_regional_forecast_rejected(mod, tmp_path):
     inp = _forecast(tmp_path, lons=LONS[:60])
     with pytest.raises(SystemExit) as exc:

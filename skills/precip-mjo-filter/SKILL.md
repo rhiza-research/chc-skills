@@ -1,6 +1,6 @@
 ---
 name: precip-mjo-filter
-description: "Filter a precipitation forecast from any global model (ECMWF IFS, AIFS, GEFS, GFS, ...; ensemble or deterministic, any grid, any step length) into its MJO signal (eastward wavenumbers 0-9, 20-100 days) for every member, with the padded wavenumber-frequency method of Janiga et al. (2018) that olr-wave-filter uses, on an IMERG Late lead-in and climatology. Use when a task needs MJO-filtered rainfall from a forecast, the MJO's share of forecast rainfall anomalies, or a rainfall-based MJO to compare with the OLR-based one or between models."
+description: "Filter a precipitation forecast from any global model (ECMWF IFS, AIFS, GEFS, GFS, ...; ensemble or deterministic, any grid, any step length) into its MJO signal (eastward wavenumbers 0-9, 20-100 days) for every member, with the padded wavenumber-frequency method of Janiga et al. (2018) that olr-wave-filter uses, on an IMERG Late lead-in and climatology. It also writes an MJO check (tight-band and westward fields, east/west and tight/MJO ratios against the IMERG climate), because the filter shows eastward bands even when the rain is not an MJO. Use when a task needs MJO-filtered rainfall from a forecast, the MJO's share of forecast rainfall anomalies, or a rainfall-based MJO to compare with the OLR-based one or between models."
 license: MIT
 compatibility: Requires Python 3.12 and uv. Reads the daily IMERG archive from the public GCS bucket africa-forecasting-data (HTTPS), newer IMERG Late days from dynamical.org, and (with --bias-correct) Planette's public S3 store; no credentials required.
 allowed-tools: Bash(uv run ${CLAUDE_SKILL_DIR}/scripts/precip_mjo_filter.py *)
@@ -17,7 +17,7 @@ Turns a precipitation forecast into daily MJO-filtered precipitation anomalies o
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/precip_mjo_filter.py -i PRECIP_FORECAST.zarr [-v VAR] \
   [--lat-max 15] [--leadin-days 730] [--window-before 90] [--clim-years 2016-2025] \
-  [--bias-correct] [--obs-source URL|DIR|dynamical] [--obs-cache DIR] [--workers 8] -o OUT.zarr
+  [--tight-band 1-5/30-96] [--bias-correct] [--obs-source URL|DIR|dynamical] [--obs-cache DIR] [--workers 8] -o OUT.zarr
 ```
 
 ### Arguments
@@ -34,6 +34,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/precip_mjo_filter.py -i PRECIP_FORECAST.zarr 
 - `--leadin-days` — IMERG days padded in front of the forecast. Default: `730`. Must be at least 365 + `--window-before`.
 - `--window-before` — observed days kept in the output before the first forecast day. Default: `90`.
 - `--clim-years` — IMERG years `START-END` used for the annual cycle and the amplitude climate. Default: `2016-2025`. At least 4 years.
+- `--tight-band` — the stricter eastward band of the MJO check, `K0-K1/P0-P1` (zonal wavenumbers / periods in days). Default: `1-5/30-96`, which leaves out wavenumber 0 and the 20-30 day periods. Periods must lie between 2 and 100 days.
 - `--bias-correct` — subtract a lead-dependent model bias. **ECMWF IFS forecasts only**: an input whose `weather_skills_source` names another model exits 2.
   - The bias is estimated from the Planette ECMWF reforecast `pr` field, at the reforecast years (2006-2024) that fall inside the IMERG period read, near the init's calendar day.
   - IMERG is used as a control variate, and the bias is smoothed over leads.
@@ -59,6 +60,18 @@ The grid is 1.5°, with latitudes south to north. All fields are in `mm day-1`, 
 | `precip_mjo_local_std_a`, `_local_std_b` | lon | seasonal IMERG std of the 5S-5N filtered anomaly A and of its time derivative B |
 | `precip_mjo_clim_amp_p90`, `_p99` | phase, lon | seasonal IMERG 90th and 99th percentiles of the local amplitude in each phase. The phase is that of (A, B), with phase 5 = wettest. |
 | `precip_mjo_clim_amp_p90_all` | lon | seasonal IMERG 90th percentile of the local amplitude |
+| `precip_mjo_tight_5s5n` | number, time, lon | 5S-5N mean anomaly filtered to the tight band (`--tight-band`) |
+| `precip_mjo_westward_5s5n` | number, time, lon | 5S-5N mean anomaly filtered to the westward mirror of the MJO band (westward k 1-9, 20-100 days) |
+| `mjo_check_tight_ratio` | check_window, lon | rms amplitude of the tight band over that of the MJO band |
+| `mjo_check_east_west_ratio` | check_window, lon | variance of eastward over westward k 1-9, 20-100 days |
+| `mjo_check_k0_share` | check_window, lon | share of the MJO band's variance at wavenumber 0 (the whole belt wet or dry together) |
+
+`check_window` has three values:
+- `observed`: the last 90 IMERG days before the forecast.
+- `forecast`: every member's forecast days. NaN for forecasts under 20 days.
+- `climate`: IMERG days within 60 days of the forecast's calendar day, in `--clim-years` less a year at each end.
+
+The ratios are for 5S-5N, smoothed over ±15° of longitude. The run also prints them for Africa, the Indian Ocean, the Maritime Continent and the West Pacific.
 
 ### Notes
 - Steps:
@@ -105,9 +118,42 @@ The grid is 1.5°, with latitudes south to north. All fields are in `mm day-1`, 
   - A forecast with NaNs (still publishing) exits 1.
   - A regional bbox, an uneven longitude grid, fewer than 2 whole UTC days, accumulated units, or `--bias-correct` on a non-ECMWF model exits 2.
 
+### Is it an MJO?
+The filter keeps only eastward power, so it always shows eastward-moving bands.
+- Rain that switches on and off in place is an equal mix of an eastward and a westward wave. The filter keeps the eastward half and draws it as a moving band at about half strength.
+- The same happens to an El Niño or IOD background that changes within the 100-day high-pass, to the whole tropics turning wetter or drier together (wavenumber 0, which is inside the MJO band), and to noise.
+
+A filtered "MJO" is a hypothesis to check, not evidence.
+
+**When you report filtered results, always:**
+1. Say in one or two sentences that the filtered signal may not be an MJO, and why.
+2. Quote the MJO-check line printed for the region asked about, next to its climate value. These suggest it is not mainly an MJO:
+   - east/west variance well below the climate value. Over the Indian Ocean in autumn 2026, 1.6 against a climate value of 2.6 came with no MJO in RMM in September and October.
+   - tight/MJO amplitude well below the climate value: the power is at wavenumber 0 or at 20-30 days.
+   - a k=0 share well above the climate value.
+3. Offer the checks below, and run them only if the user asks.
+
+| Check | How | What an MJO looks like |
+|---|---|---|
+| Does the unfiltered rain move? | `plot-precip-mjo-hovmoller` on this output | The raw wet patch moves east at about 4-8 m/s (35-70° in 10 days). Vertical stripes in the raw panel under diagonal contours mean a standing signal. |
+| Does it continue past the Maritime Continent? | the same figure | The band carries on past about 120E into the West Pacific. |
+| Is the westward band as strong? | the `west` panel of that figure, and `mjo_check_east_west_ratio` | The westward panel is clearly weaker. |
+| Does an independent index agree? | `mjo-rmm-index` (OLR and winds from the same init) with `plot-rmm-phase` | RMM amplitude is at least 1, and the phase matches the filtered wet area: Indian Ocean 2-3, Maritime Continent 4-5, West Pacific 6-7, Western Hemisphere and Africa 8-1. It turns anticlockwise about one phase every 5-7 days. RMM stuck in one phase for weeks is a slow background signal. |
+| Does the raw anomaly agree? | `precip_anomaly` against `precip_mjo` | A large filtered anomaly over near-normal raw rain was spread in from elsewhere. |
+
+Treat RMM with care too. Since 2014 BoM removes only the previous 120 days' mean, not ENSO, and `mjo-rmm-index` does the same. In strong El Niño, La Niña or IOD years, part of the RMM amplitude is that background, and the phase leans towards its pattern: phases 8-2 in the El Niño autumns of 2015 and 2026.
+
+Be more careful still:
+- in August-October, when the northward-moving boreal summer oscillation dominates the Indian Ocean. Neither this 15S-15N filter nor RMM captures it well.
+- in strong ENSO or IOD years.
+- over the last 3-4 weeks of observations and the end of a forecast.
+- when models or members disagree on the phase.
+
+When the checks fail, describe the filtered field as intraseasonal rainfall pulses, and don't time the next wet spell from its phase.
+
 ### Example
 Fetch GEFS precipitation with the `dynamical-fetch` skill: `--dataset noaa-gefs-forecast-35-day-0-5-degree-virtual --date 2026-10-01 --bbox 16/-180/-16/180 -v average_precipitation_rate_surface -o gefs_2026-10-01.zarr`. Then:
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/precip_mjo_filter.py -i gefs_2026-10-01.zarr -o mjo_precip_gefs_2026-10-01.zarr
 ```
-This writes every GEFS member's MJO-filtered rainfall, 15S-15N, from 90 days before 2026-10-01 to 35 days after. For ECMWF IFS, fetch `-v precipitation_surface` from `ecmwf-ifs-ens-forecast-46-day-daily-1-5-degree` and add `--bias-correct`.
+This writes every GEFS member's MJO-filtered rainfall and the MJO check, 15S-15N, from 90 days before 2026-10-01 to 35 days after. For ECMWF IFS, fetch `-v precipitation_surface` from `ecmwf-ifs-ens-forecast-46-day-daily-1-5-degree` and add `--bias-correct`.

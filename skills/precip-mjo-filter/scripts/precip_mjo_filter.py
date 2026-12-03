@@ -75,6 +75,17 @@ MEMBER_BATCH_CELLS = 48
 # Janiga et al. (2018) MJO band: eastward zonal wavenumber 0..9, period 20..100 days,
 # after a 100-day running-mean high-pass.
 MJO = {"label": "MJO", "k": (0, 9), "period": (20, 100), "highpass": 100}
+# MJO check: a stricter band, and the windows and regions the check ratios are reported for.
+TIGHT_BAND = "1-5/30-96"
+CHECK_OBS_DAYS = 90  # observed days before the forecast the "observed" ratios use
+CHECK_LON_HALF = 15  # ratios are smoothed over +-15 degrees of longitude
+CHECK_BATCH = 25  # members per FFT batch for the check bands
+CHECK_REGIONS = {
+    "Africa": (20, 50),
+    "Indian Ocean": (60, 90),
+    "Maritime Continent": (100, 140),
+    "West Pacific": (140, 180),
+}
 
 # Units of a daily-mean precipitation rate -> factor to mm day-1 (spaces, ^ and ** removed).
 RATE_FACTORS = {
@@ -797,8 +808,9 @@ def _band_mask(n_time, n_lon, band):
     )
 
 
-def _filter(series, n_valid, keep):
-    """series (time, ..., lon), non-zero for the first n_valid days -> MJO-filtered[keep]."""
+def _filter(series, n_valid, keep, bands=None):
+    """series (time, ..., lon), non-zero for the first n_valid days -> MJO-filtered[keep].
+    With `bands` (a list of band dicts), one filtered array per band from one FFT."""
     import numpy as np
     import scipy.fft
 
@@ -806,8 +818,89 @@ def _filter(series, n_valid, keep):
     shape = (n_time,) + (1,) * (series.ndim - 2) + (n_lon,)
     pre = _taper(_highpass(series, n_valid, MJO["highpass"]))
     spectrum = scipy.fft.fft2(pre, axes=(0, -1), workers=-1)
-    mask = _band_mask(n_time, n_lon, MJO).reshape(shape)
-    return scipy.fft.ifft2(spectrum * mask, axes=(0, -1), workers=-1).real[keep].astype(np.float32)
+    out = []
+    for band in bands or [MJO]:
+        mask = _band_mask(n_time, n_lon, band).reshape(shape)
+        x = scipy.fft.ifft2(spectrum * mask, axes=(0, -1), workers=-1).real[keep]
+        out.append(x.astype(np.float32))
+    return out if bands else out[0]
+
+
+def _check_bands(tight):
+    """The bands behind the MJO check: the MJO band, the tight band, the MJO band's eastward
+    part without k = 0, its westward mirror, and its k = 0 part."""
+    k1, period = MJO["k"][1], MJO["period"]
+    return {
+        "mjo": MJO,
+        "tight": tight,
+        "east": {"k": (1, k1), "period": period},
+        "west": {"k": (-k1, -1), "period": period},
+        "k0": {"k": (0, 0), "period": period},
+    }
+
+
+def _smooth_lon(x):
+    """Running mean over +-CHECK_LON_HALF degrees of longitude (periodic), last axis."""
+    import numpy as np
+
+    n = round(CHECK_LON_HALF / GRID_RES)
+    return np.mean([np.roll(x, s, axis=-1) for s in range(-n, n + 1)], axis=0)
+
+
+def _check_ratios(ms):
+    """ms {band: mean square (..., lon)} -> (tight/MJO amplitude, east/west variance,
+    k = 0 share of the MJO band's variance), each smoothed over longitude."""
+    import numpy as np
+
+    s = {b: _smooth_lon(v) for b, v in ms.items()}
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return (
+            np.sqrt(s["tight"] / s["mjo"]),
+            s["east"] / s["west"],
+            s["k0"] / s["mjo"],
+        )
+
+
+def _check_summary(ratios, lons, check_obs):
+    """Regional table of the check ratios for stderr."""
+    import numpy as np
+
+    names = ("tight/MJO amplitude", "east/west variance", "k=0 share")
+    lon360 = np.asarray(lons) % 360
+    lines = [
+        (
+            f"MJO check, 5S-5N (last {check_obs} observed days / forecast / IMERG climate for "
+            "the season):"
+        )
+    ]
+    for region, (w, e) in CHECK_REGIONS.items():
+        sel = (lon360 >= w) & (lon360 <= e)
+        parts = []
+        for name, r in zip(names, ratios, strict=True):
+            vals = "/".join(
+                "n/a" if np.isnan(r[i, sel]).all() else f"{np.nanmean(r[i, sel]):.2f}"
+                for i in range(r.shape[0])
+            )
+            parts.append(f"{name} {vals}")
+        lines.append(f"  {region} ({w}-{e}E): " + "; ".join(parts))
+    return "\n".join(lines)
+
+
+def _parse_band(text):
+    try:
+        ks, ps = str(text).split("/")
+        k = tuple(int(v) for v in ks.split("-"))
+        p = tuple(float(v) for v in ps.split("-"))
+        if len(k) != 2 or len(p) != 2:
+            raise ValueError
+    except ValueError as exc:
+        raise UsageError(f"--tight-band must be K0-K1/P0-P1, e.g. 1-5/30-96; got {text!r}") from exc
+    if not (0 <= k[0] <= k[1] <= 20 and 2 <= p[0] < p[1] <= MJO["highpass"]):
+        raise UsageError(
+            "--tight-band needs 0 <= K0 <= K1 <= 20 and 2 <= P0 < P1 <= "
+            f"{MJO['highpass']} days; got {text!r}"
+        )
+    return {"k": k, "period": p}
 
 
 def _band_mean(x, lats, axis):
@@ -825,18 +918,23 @@ def _phase_of(x, y):
     return (np.round(((180 - theta) % 360) / 45).astype(int) % 8) + 1
 
 
-def _mjo_climate(obs, lats, init, n_fc, annual_cycle, clim_years):
+def _mjo_climate(obs, lats, init, n_fc, annual_cycle, clim_years, bands):
     """From the 5S-5N IMERG record filtered as one series: all-longitude and per-longitude
     std of A (filtered anomaly) and B (its time derivative), and per-phase 90th / 99th
     percentiles of the local amplitude, over days within +-STD_HALF_WINDOW of the forecast's
-    middle, a year off each end of clim_years."""
+    middle, a year off each end of clim_years. Also the mean square of each check band over
+    the same days."""
     import numpy as np
     import pandas as pd
 
     clim = obs.sel(time=slice(str(clim_years[0]), str(clim_years[1])))
     anom = _band_mean(clim.values - annual_cycle(clim.time.values), lats, 1)
     n = anom.shape[0]
-    x = _filter(np.concatenate([anom, np.zeros_like(anom)]), n, slice(0, n)).astype(np.float64)
+    filtered = _filter(
+        np.concatenate([anom, np.zeros_like(anom)]), n, slice(0, n), list(bands.values())
+    )
+    check = dict(zip(bands, filtered, strict=True))
+    x = check["mjo"].astype(np.float64)
     b = np.gradient(x, axis=0)
 
     times = clim.get_index("time")
@@ -848,6 +946,7 @@ def _mjo_climate(obs, lats, init, n_fc, annual_cycle, clim_years):
         & (times.year >= std_years[0])
         & (times.year <= std_years[1])
     )
+    check_ms = {k: (v[use].astype(np.float64) ** 2).mean(axis=0) for k, v in check.items()}
     x, b = x[use], b[use]
     local_a, local_b = x.std(axis=0), b.std(axis=0)
     xh, yh = x / local_a, b / local_b
@@ -868,6 +967,7 @@ def _mjo_climate(obs, lats, init, n_fc, annual_cycle, clim_years):
         "p90": pct[:, 0],
         "p99": pct[:, 1],
         "p90_all": np.percentile(amp, 90, axis=0),
+        "check_ms": check_ms,
     }
 
 
@@ -918,6 +1018,12 @@ def _parse_years(text):
     help="IMERG years for the annual cycle and amplitude climate, START-END (default 2016-2025).",
 )
 @weather_skill.argument(
+    "--tight-band",
+    default=TIGHT_BAND,
+    help="Stricter eastward band for the MJO check, K0-K1/P0-P1 (wavenumbers / periods in "
+    f"days; default {TIGHT_BAND}).",
+)
+@weather_skill.argument(
     "--bias-correct",
     action="store_true",
     help="Remove the lead-dependent model bias estimated from Planette ECMWF reforecasts "
@@ -949,6 +1055,7 @@ def precip_mjo_filter(
     leadin_days,
     window_before,
     clim_years,
+    tight_band,
     bias_correct,
     obs_source,
     obs_cache,
@@ -962,6 +1069,7 @@ def precip_mjo_filter(
     from weather_skills_core.units import dequantify_dataset
 
     years = _parse_years(clim_years)
+    bands = _check_bands(_parse_band(tight_band))
     if not AMP_LAT <= lat_max <= GRID_LAT_MAX:
         raise UsageError(f"--lat-max must be between {AMP_LAT} and {GRID_LAT_MAX:g}")
     if window_before < 1 or leadin_days < TAPER_DAYS + window_before:
@@ -1048,7 +1156,40 @@ def precip_mjo_filter(
     obs_series = np.zeros((SERIES_DAYS, len(lats), len(lons)))
     obs_series[:n_obs] = obs_anom
     obs_only = _filter(obs_series, n_obs, keep)
-    c = _mjo_climate(obs, lats, first_day, n_fc, annual_cycle, years)
+    c = _mjo_climate(obs, lats, first_day, n_fc, annual_cycle, years, bands)
+
+    # MJO check on the 5S-5N mean. The filter is linear and works per latitude, so this is the
+    # 5S-5N mean of each band's full filtered field.
+    check_obs = min(CHECK_OBS_DAYS, n_obs - TAPER_DAYS)
+    wide = slice(n_obs - max(check_obs, window_before), n_valid)
+    n_wide = wide.stop - wide.start
+    obs5, fc5 = _band_mean(obs_anom, lats, 1), _band_mean(fc_anom, lats, 2)
+    check = {b: np.empty((n_mem, n_wide, len(lons)), np.float32) for b in bands}
+    for start in range(0, n_mem, CHECK_BATCH):
+        stop = min(n_mem, start + CHECK_BATCH)
+        series = np.zeros((SERIES_DAYS, stop - start, len(lons)))
+        series[:n_obs] = obs5[:, None]
+        series[n_obs:n_valid] = fc5[start:stop].transpose(1, 0, 2)
+        parts = _filter(series, n_valid, wide, list(bands.values()))
+        for b, x in zip(bands, parts, strict=True):
+            check[b][start:stop] = x.transpose(1, 0, 2)
+    del series
+    i_fc = n_wide - n_fc
+
+    def mean_square(days):
+        return {b: (v[:, days].astype(np.float64) ** 2).mean(axis=(0, 1)) for b, v in check.items()}
+
+    per_window = [
+        _check_ratios(mean_square(slice(i_fc - check_obs, i_fc))),
+        _check_ratios(mean_square(slice(i_fc, n_wide))),
+        _check_ratios(c["check_ms"]),
+    ]
+    ratios = [np.stack(r).astype(np.float32) for r in zip(*per_window, strict=True)]
+    if n_fc < SHORT_FORECAST_DAYS:
+        for r in ratios:
+            r[1] = np.nan
+    print(_check_summary(ratios, lons, check_obs), file=sys.stderr)
+    out_days = slice(n_wide - n_out, n_wide)
 
     unfiltered = np.empty(shape, np.float32)
     unfiltered[:, :window_before] = obs_anom[-window_before:][None]
@@ -1114,6 +1255,48 @@ def precip_mjo_filter(
             {"units": "1", "long_name": "IMERG seasonal 90th percentile of local MJO amplitude"},
         ),
     }
+    tight = bands["tight"]
+    band_text = {
+        "tight": f"eastward k {tight['k'][0]}-{tight['k'][1]}, {tight['period'][0]:g}-"
+        f"{tight['period'][1]:g} days",
+        "west": f"westward k 1-{MJO['k'][1]}, {MJO['period'][0]}-{MJO['period'][1]} days",
+    }
+    band5 = ("number", "time", "longitude")
+    for name, b in (("precip_mjo_tight_5s5n", "tight"), ("precip_mjo_westward_5s5n", "west")):
+        data[name] = (
+            band5,
+            check[b][:, out_days],
+            {
+                "units": mm,
+                "long_name": f"{AMP_LAT}S-{AMP_LAT}N mean precipitation anomaly filtered to "
+                f"{band_text[b]}",
+            },
+        )
+    window_note = (
+        f"check_window: the last {check_obs} observed days before the forecast, the forecast "
+        "days (NaN below "
+        f"{SHORT_FORECAST_DAYS} days), and the IMERG {years[0] + 1}-{years[1] - 1} days within "
+        f"{STD_HALF_WINDOW} days of the forecast's calendar day; {AMP_LAT}S-{AMP_LAT}N, "
+        f"smoothed over +-{CHECK_LON_HALF} degrees of longitude"
+    )
+    for name, r, long_name in zip(
+        ("mjo_check_tight_ratio", "mjo_check_east_west_ratio", "mjo_check_k0_share"),
+        ratios,
+        (
+            f"amplitude (rms) of the tight band ({band_text['tight']}) over that of the MJO band",
+            (
+                f"variance of eastward k 1-{MJO['k'][1]} over westward k 1-{MJO['k'][1]}, "
+                f"{MJO['period'][0]}-{MJO['period'][1]} days"
+            ),
+            "share of the MJO band's variance at zonal wavenumber 0",
+        ),
+        strict=True,
+    ):
+        data[name] = (
+            ("check_window", "longitude"),
+            r,
+            {"units": "1", "long_name": long_name, "comment": window_note},
+        )
     out = xr.Dataset(
         data,
         coords={
@@ -1122,6 +1305,7 @@ def precip_mjo_filter(
             "latitude": lats,
             "longitude": lons,
             "phase": np.arange(1, 9),
+            "check_window": ["observed", "forecast", "climate"],
             "is_forecast": ("time", np.asarray(times >= first_day)),
         },
     )
@@ -1145,6 +1329,7 @@ def precip_mjo_filter(
             "annual_cycle": f"mean + {N_HARMONICS} harmonics, IMERG {years[0]}-{years[1]}",
             "bias_correction": "Planette ECMWF reforecasts 2006-2024" if bias_correct else "none",
             "amplitude_latitudes": f"{AMP_LAT}S-{AMP_LAT}N",
+            "tight_band": band_text["tight"],
             "leadin_days": leadin_days,
         }
     )
