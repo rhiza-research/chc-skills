@@ -75,10 +75,12 @@ MEMBER_BATCH_CELLS = 48
 # Janiga et al. (2018) MJO band: eastward zonal wavenumber 0..9, period 20..100 days,
 # after a 100-day running-mean high-pass.
 MJO = {"label": "MJO", "k": (0, 9), "period": (20, 100), "highpass": 100}
-# MJO check: a stricter band, and the windows and regions the check ratios are reported for.
+# MJO check: a stricter band, and the windows and regions the check values are reported for.
 TIGHT_BAND = "1-5/30-96"
-CHECK_OBS_DAYS = 90  # observed days before the forecast the "observed" ratios use
-CHECK_LON_HALF = 15  # ratios are smoothed over +-15 degrees of longitude
+CHECK_OBS_DAYS = 90  # observed days before the forecast the "observed" values use
+CHECK_LON_HALF = 15  # the windowed values are smoothed over +-15 degrees of longitude
+CHECK_RUN_DAYS = 31  # running window of the time-resolved net eastward variance
+CHECK_NORMAL_HALF = 7  # its calendar-day normal is smoothed over +-7 days
 CHECK_BATCH = 25  # members per FFT batch for the check bands
 CHECK_REGIONS = {
     "Africa": (20, 50),
@@ -827,16 +829,53 @@ def _filter(series, n_valid, keep, bands=None):
 
 
 def _check_bands(tight):
-    """The bands behind the MJO check: the MJO band, the tight band, the MJO band's eastward
-    part without k = 0, its westward mirror, and its k = 0 part."""
+    """The bands behind the MJO check: the MJO band, the tight band, the MJO band's westward
+    mirror, and its k = 0 part. (The MJO band minus its zonal mean is its eastward k 1-9 part.)"""
     k1, period = MJO["k"][1], MJO["period"]
     return {
         "mjo": MJO,
         "tight": tight,
-        "east": {"k": (1, k1), "period": period},
         "west": {"k": (-k1, -1), "period": period},
         "k0": {"k": (0, 0), "period": period},
     }
+
+
+MEAN_CHECK_BANDS = ("mjo", "tight", "k0")  # filtered on the 5S-5N mean
+
+
+def _amp_rows(lats):
+    """Indices of the 5S-5N rows and their cos(lat) weights (summing to 1)."""
+    import numpy as np
+
+    lats = np.asarray(lats)
+    rows = np.flatnonzero(np.abs(lats) <= AMP_LAT + 1e-6)
+    w = np.cos(np.deg2rad(lats[rows]))
+    return rows, w / w.sum()
+
+
+def _east_west_sq(mjo, west, rows, w):
+    """Filtered (..., lat, lon) fields -> the cos(lat)-weighted 5S-5N mean square of eastward
+    k 1-9 (the MJO band minus its zonal mean) and of westward k 1-9, each (..., lon). Squaring
+    before the latitude mean keeps signals north and south of the equator from cancelling."""
+    import numpy as np
+
+    e = mjo[..., rows, :].astype(np.float64)
+    e = e - e.mean(axis=-1, keepdims=True)
+    x = west[..., rows, :].astype(np.float64)
+    return np.einsum("...yx,y->...x", e * e, w), np.einsum("...yx,y->...x", x * x, w)
+
+
+def _running_mean(x, window, axis=0):
+    """Centred running mean along `axis`; the window is cut (one-sided) at the ends."""
+    import numpy as np
+
+    x = np.moveaxis(x, axis, 0)
+    n, h = x.shape[0], window // 2
+    c = np.concatenate([np.zeros((1,) + x.shape[1:]), np.cumsum(x, axis=0)])
+    i = np.arange(n)
+    lo, hi = np.clip(i - h, 0, None), np.clip(i + h + 1, None, n)
+    out = (c[hi] - c[lo]) / (hi - lo).reshape((-1,) + (1,) * (x.ndim - 1))
+    return np.moveaxis(out, 0, axis)
 
 
 def _smooth_lon(x):
@@ -847,41 +886,46 @@ def _smooth_lon(x):
     return np.mean([np.roll(x, s, axis=-1) for s in range(-n, n + 1)], axis=0)
 
 
-def _check_ratios(ms):
-    """ms {band: mean square (..., lon)} -> (tight/MJO amplitude, east/west variance,
-    k = 0 share of the MJO band's variance), each smoothed over longitude."""
+def _check_stats(ms):
+    """ms {band: mean square (..., lon)} -> (tight/MJO amplitude, net eastward variance,
+    propagating share, k = 0 share of the MJO band's variance), smoothed over longitude."""
     import numpy as np
 
     s = {b: _smooth_lon(v) for b, v in ms.items()}
     with np.errstate(invalid="ignore", divide="ignore"):
         return (
             np.sqrt(s["tight"] / s["mjo"]),
-            s["east"] / s["west"],
+            s["east"] - s["west"],
+            (s["east"] - s["west"]) / (s["east"] + s["west"]),
             s["k0"] / s["mjo"],
         )
 
 
-def _check_summary(ratios, lons, check_obs):
-    """Regional table of the check ratios for stderr."""
+CHECK_NAMES = ("tight/MJO amplitude", "net eastward", "propagating share", "k=0 share")
+
+
+def _check_summary(stats, lons, check_obs):
+    """Regional table of the check values for stderr."""
     import numpy as np
 
-    names = ("tight/MJO amplitude", "east/west variance", "k=0 share")
     lon360 = np.asarray(lons) % 360
     lines = [
         (
             f"MJO check, 5S-5N (last {check_obs} observed days / forecast / IMERG climate for "
-            "the season):"
+            "the season; net eastward in (mm/day)^2):"
         )
     ]
+    order = (1, 2, 0, 3)  # net eastward first
     for region, (w, e) in CHECK_REGIONS.items():
         sel = (lon360 >= w) & (lon360 <= e)
         parts = []
-        for name, r in zip(names, ratios, strict=True):
+        for j in order:
+            r, fmt = stats[j], "+.2f" if j == 1 else ".2f"
             vals = "/".join(
-                "n/a" if np.isnan(r[i, sel]).all() else f"{np.nanmean(r[i, sel]):.2f}"
+                "n/a" if np.isnan(r[i, sel]).all() else format(np.nanmean(r[i, sel]), fmt)
                 for i in range(r.shape[0])
             )
-            parts.append(f"{name} {vals}")
+            parts.append(f"{CHECK_NAMES[j]} {vals}")
         lines.append(f"  {region} ({w}-{e}E): " + "; ".join(parts))
     return "\n".join(lines)
 
@@ -923,21 +967,43 @@ def _mjo_climate(obs, lats, init, n_fc, annual_cycle, clim_years, bands):
     std of A (filtered anomaly) and B (its time derivative), and per-phase 90th / 99th
     percentiles of the local amplitude, over days within +-STD_HALF_WINDOW of the forecast's
     middle, a year off each end of clim_years. Also the mean square of each check band over
-    the same days."""
+    the same days, and the calendar-day normal of the running net eastward variance."""
     import numpy as np
     import pandas as pd
 
     clim = obs.sel(time=slice(str(clim_years[0]), str(clim_years[1])))
-    anom = _band_mean(clim.values - annual_cycle(clim.time.values), lats, 1)
+    full = clim.values - annual_cycle(clim.time.values)
+    anom = _band_mean(full, lats, 1)
     n = anom.shape[0]
     filtered = _filter(
-        np.concatenate([anom, np.zeros_like(anom)]), n, slice(0, n), list(bands.values())
+        np.concatenate([anom, np.zeros_like(anom)]),
+        n,
+        slice(0, n),
+        [bands[b] for b in MEAN_CHECK_BANDS],
     )
-    check = dict(zip(bands, filtered, strict=True))
+    check = dict(zip(MEAN_CHECK_BANDS, filtered, strict=True))
+    # eastward and westward k 1-9 per 5S-5N row, squared, then averaged over latitude
+    rows, w = _amp_rows(lats)
+    sub = full[:, rows]
+    del full
+    mjo_rows, west_rows = _filter(
+        np.concatenate([sub, np.zeros_like(sub)]), n, slice(0, n), [MJO, bands["west"]]
+    )
+    del sub
+    east_sq, west_sq = _east_west_sq(mjo_rows, west_rows, np.arange(len(rows)), w)
+    del mjo_rows, west_rows
     x = check["mjo"].astype(np.float64)
     b = np.gradient(x, axis=0)
 
     times = clim.get_index("time")
+    net = _running_mean(east_sq - west_sq, CHECK_RUN_DAYS)
+    in_years = (times.year >= clim_years[0] + 1) & (times.year <= clim_years[1] - 1)
+    doy = np.minimum(times.day_of_year.values, 365) - 1
+    normal = np.zeros((365, net.shape[1]))
+    np.add.at(normal, doy[in_years], net[in_years])
+    normal /= np.maximum(np.bincount(doy[in_years], minlength=365), 1)[:, None]
+    half = CHECK_NORMAL_HALF
+    normal = np.mean([np.roll(normal, s, axis=0) for s in range(-half, half + 1)], axis=0)
     mid = (init + pd.Timedelta(days=n_fc // 2)).day_of_year
     gap = np.abs(times.day_of_year - mid)
     std_years = (clim_years[0] + 1, clim_years[1] - 1)
@@ -947,6 +1013,7 @@ def _mjo_climate(obs, lats, init, n_fc, annual_cycle, clim_years, bands):
         & (times.year <= std_years[1])
     )
     check_ms = {k: (v[use].astype(np.float64) ** 2).mean(axis=0) for k, v in check.items()}
+    check_ms["east"], check_ms["west"] = east_sq[use].mean(axis=0), west_sq[use].mean(axis=0)
     x, b = x[use], b[use]
     local_a, local_b = x.std(axis=0), b.std(axis=0)
     xh, yh = x / local_a, b / local_b
@@ -968,6 +1035,7 @@ def _mjo_climate(obs, lats, init, n_fc, annual_cycle, clim_years, bands):
         "p99": pct[:, 1],
         "p90_all": np.percentile(amp, 90, axis=0),
         "check_ms": check_ms,
+        "net_normal": normal,  # (day of year 1..365, lon)
     }
 
 
@@ -1143,8 +1211,18 @@ def precip_mjo_filter(
     n_obs, n_valid = leadin_days, leadin_days + n_fc
     keep = slice(n_obs - window_before, n_valid)
     n_out = keep.stop - keep.start
+    # The MJO check also looks at the CHECK_OBS_DAYS before the forecast, so the filtered fields
+    # are kept from whichever starts earlier; the output keeps the last n_out days.
+    check_obs = min(CHECK_OBS_DAYS, n_obs - TAPER_DAYS)
+    wide = slice(n_obs - max(check_obs, window_before), n_valid)
+    n_wide = wide.stop - wide.start
+    out_days = slice(n_wide - n_out, n_wide)
+    rows, row_w = _amp_rows(lats)
     shape = (n_mem, n_out, len(lats), len(lons))
     filtered = np.empty(shape, np.float32)
+    westward = np.empty(shape, np.float32)
+    east_sq = np.empty((n_mem, n_wide, len(lons)))
+    west_sq = np.empty((n_mem, n_wide, len(lons)))
     batch = max(1, MEMBER_BATCH_CELLS // len(lats))
     print(f"Filtering {n_mem} members...", file=sys.stderr)
     for start in range(0, n_mem, batch):
@@ -1152,44 +1230,52 @@ def precip_mjo_filter(
         series = np.zeros((SERIES_DAYS, stop - start, len(lats), len(lons)))
         series[:n_obs] = obs_anom[:, None]
         series[n_obs:n_valid] = fc_anom[start:stop].transpose(1, 0, 2, 3)
-        filtered[start:stop] = _filter(series, n_valid, keep).transpose(1, 0, 2, 3)
+        east, west = _filter(series, n_valid, wide, [MJO, bands["west"]])
+        e2, w2 = _east_west_sq(east, west, rows, row_w)
+        east_sq[start:stop], west_sq[start:stop] = e2.transpose(1, 0, 2), w2.transpose(1, 0, 2)
+        filtered[start:stop] = east[out_days].transpose(1, 0, 2, 3)
+        westward[start:stop] = west[out_days].transpose(1, 0, 2, 3)
+    del series, east, west
     obs_series = np.zeros((SERIES_DAYS, len(lats), len(lons)))
     obs_series[:n_obs] = obs_anom
     obs_only = _filter(obs_series, n_obs, keep)
     c = _mjo_climate(obs, lats, first_day, n_fc, annual_cycle, years, bands)
 
-    # MJO check on the 5S-5N mean. The filter is linear and works per latitude, so this is the
-    # 5S-5N mean of each band's full filtered field.
-    check_obs = min(CHECK_OBS_DAYS, n_obs - TAPER_DAYS)
-    wide = slice(n_obs - max(check_obs, window_before), n_valid)
-    n_wide = wide.stop - wide.start
+    # MJO check. The tight band, the MJO band and its k = 0 part are filtered on the 5S-5N mean
+    # (the filter is linear and works per latitude, so that is the 5S-5N mean of each band's
+    # full field); net eastward variance squares each 5S-5N row before averaging.
     obs5, fc5 = _band_mean(obs_anom, lats, 1), _band_mean(fc_anom, lats, 2)
-    check = {b: np.empty((n_mem, n_wide, len(lons)), np.float32) for b in bands}
+    check = {b: np.empty((n_mem, n_wide, len(lons)), np.float32) for b in MEAN_CHECK_BANDS}
     for start in range(0, n_mem, CHECK_BATCH):
         stop = min(n_mem, start + CHECK_BATCH)
         series = np.zeros((SERIES_DAYS, stop - start, len(lons)))
         series[:n_obs] = obs5[:, None]
         series[n_obs:n_valid] = fc5[start:stop].transpose(1, 0, 2)
-        parts = _filter(series, n_valid, wide, list(bands.values()))
-        for b, x in zip(bands, parts, strict=True):
+        parts = _filter(series, n_valid, wide, [bands[b] for b in MEAN_CHECK_BANDS])
+        for b, x in zip(MEAN_CHECK_BANDS, parts, strict=True):
             check[b][start:stop] = x.transpose(1, 0, 2)
     del series
     i_fc = n_wide - n_fc
 
     def mean_square(days):
-        return {b: (v[:, days].astype(np.float64) ** 2).mean(axis=(0, 1)) for b, v in check.items()}
+        ms = {b: (v[:, days].astype(np.float64) ** 2).mean(axis=(0, 1)) for b, v in check.items()}
+        ms["east"], ms["west"] = (
+            east_sq[:, days].mean(axis=(0, 1)),
+            west_sq[:, days].mean(axis=(0, 1)),
+        )
+        return ms
 
     per_window = [
-        _check_ratios(mean_square(slice(i_fc - check_obs, i_fc))),
-        _check_ratios(mean_square(slice(i_fc, n_wide))),
-        _check_ratios(c["check_ms"]),
+        _check_stats(mean_square(slice(i_fc - check_obs, i_fc))),
+        _check_stats(mean_square(slice(i_fc, n_wide))),
+        _check_stats(c["check_ms"]),
     ]
-    ratios = [np.stack(r).astype(np.float32) for r in zip(*per_window, strict=True)]
+    stats = [np.stack(r).astype(np.float32) for r in zip(*per_window, strict=True)]
     if n_fc < SHORT_FORECAST_DAYS:
-        for r in ratios:
+        for r in stats:
             r[1] = np.nan
-    print(_check_summary(ratios, lons, check_obs), file=sys.stderr)
-    out_days = slice(n_wide - n_out, n_wide)
+    print(_check_summary(stats, lons, check_obs), file=sys.stderr)
+    net_run = _running_mean(east_sq - west_sq, CHECK_RUN_DAYS, axis=1)[:, out_days]
 
     unfiltered = np.empty(shape, np.float32)
     unfiltered[:, :window_before] = obs_anom[-window_before:][None]
@@ -1261,32 +1347,54 @@ def precip_mjo_filter(
         f"{tight['period'][1]:g} days",
         "west": f"westward k 1-{MJO['k'][1]}, {MJO['period'][0]}-{MJO['period'][1]} days",
     }
-    band5 = ("number", "time", "longitude")
-    for name, b in (("precip_mjo_tight_5s5n", "tight"), ("precip_mjo_westward_5s5n", "west")):
-        data[name] = (
-            band5,
-            check[b][:, out_days],
-            {
-                "units": mm,
-                "long_name": f"{AMP_LAT}S-{AMP_LAT}N mean precipitation anomaly filtered to "
-                f"{band_text[b]}",
-            },
-        )
+    data["precip_mjo_tight_5s5n"] = (
+        ("number", "time", "longitude"),
+        check["tight"][:, out_days],
+        {
+            "units": mm,
+            "long_name": f"{AMP_LAT}S-{AMP_LAT}N mean precipitation anomaly filtered to "
+            f"{band_text['tight']}",
+        },
+    )
+    data["precip_mjo_westward"] = (
+        full,
+        westward,
+        {
+            "units": mm,
+            "long_name": "precipitation anomaly filtered to the westward mirror of the MJO band "
+            f"({band_text['west']})",
+            "zonal_wavenumber": f"(-{MJO['k'][1]}, -1)",
+            "period_days": str(MJO["period"]),
+        },
+    )
     window_note = (
         f"check_window: the last {check_obs} observed days before the forecast, the forecast "
         "days (NaN below "
         f"{SHORT_FORECAST_DAYS} days), and the IMERG {years[0] + 1}-{years[1] - 1} days within "
         f"{STD_HALF_WINDOW} days of the forecast's calendar day; {AMP_LAT}S-{AMP_LAT}N, "
-        f"smoothed over +-{CHECK_LON_HALF} degrees of longitude"
+        f"smoothed over +-{CHECK_LON_HALF} degrees of longitude. Variances are means over "
+        "members and days"
     )
-    for name, r, long_name in zip(
-        ("mjo_check_tight_ratio", "mjo_check_east_west_ratio", "mjo_check_k0_share"),
-        ratios,
+    var_sq = "mm2 day-2"
+    net_text = (
+        f"cos(lat)-weighted {AMP_LAT}S-{AMP_LAT}N mean square of eastward k 1-{MJO['k'][1]} "
+        f"minus that of westward k 1-{MJO['k'][1]}, {MJO['period'][0]}-{MJO['period'][1]} days"
+    )
+    for name, r, units, long_name in zip(
+        (
+            "mjo_check_tight_ratio",
+            "mjo_check_net_eastward",
+            "mjo_check_propagating_share",
+            "mjo_check_k0_share",
+        ),
+        stats,
+        ("1", var_sq, "1", "1"),
         (
             f"amplitude (rms) of the tight band ({band_text['tight']}) over that of the MJO band",
+            f"net eastward variance: {net_text}",
             (
-                f"variance of eastward k 1-{MJO['k'][1]} over westward k 1-{MJO['k'][1]}, "
-                f"{MJO['period'][0]}-{MJO['period'][1]} days"
+                "(east - west) / (east + west) of the same variances: -1 westward, 0 standing, "
+                "+1 eastward"
             ),
             "share of the MJO band's variance at zonal wavenumber 0",
         ),
@@ -1295,8 +1403,33 @@ def precip_mjo_filter(
         data[name] = (
             ("check_window", "longitude"),
             r,
-            {"units": "1", "long_name": long_name, "comment": window_note},
+            {"units": units, "long_name": long_name, "comment": window_note},
         )
+    half_run = CHECK_RUN_DAYS // 2
+    run_note = (
+        f"running {CHECK_RUN_DAYS}-day centred mean, one-sided outside "
+        "first_centred_day..last_centred_day"
+    )
+    data["mjo_check_net_eastward_5s5n"] = (
+        ("number", "time", "longitude"),
+        net_run.astype(np.float32),
+        {
+            "units": var_sq,
+            "long_name": f"net eastward variance, {run_note}: {net_text}",
+            "first_centred_day": f"{times[max(0, half_run - (n_wide - n_out))]:%Y-%m-%d}",
+            "last_centred_day": f"{times[n_out - 1 - half_run]:%Y-%m-%d}",
+        },
+    )
+    doy = np.minimum(times.day_of_year.values, 365) - 1
+    data["mjo_check_net_eastward_normal_5s5n"] = (
+        ("time", "longitude"),
+        c["net_normal"][doy].astype(np.float32),
+        {
+            "units": var_sq,
+            "long_name": "IMERG normal of mjo_check_net_eastward_5s5n for the calendar day: "
+            f"mean over {years[0] + 1}-{years[1] - 1}, smoothed over +-{CHECK_NORMAL_HALF} days",
+        },
+    )
     out = xr.Dataset(
         data,
         coords={

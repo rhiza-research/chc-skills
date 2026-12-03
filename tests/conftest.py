@@ -258,6 +258,85 @@ def make_rmm_dataset(init="2026-03-01", members=3, obs_days=10, n_fc=21, seed=0)
     return ds
 
 
+def make_precip_mjo_output(check="full", members=3, before=40, after=20, seed=0):
+    """Small Dataset shaped like precip-mjo-filter output: 15S-15N on the 1.5 degree grid,
+    `before` IMERG days then `after` forecast days, with an eastward k=2, 40-day wave.
+
+    check: "full" (the MJO check with net eastward variance and a full-latitude
+    precip_mjo_westward), "band" (the first version, with an east/west ratio and the 5S-5N mean
+    precip_mjo_westward_5s5n) or None.
+    """
+    import pandas as pd
+
+    rng = np.random.default_rng(seed)
+    lats = np.arange(-15.0, 15.01, 1.5)
+    lons = np.arange(-180.0, 180.0, 1.5)
+    first = pd.Timestamp("2026-11-30")
+    times = pd.date_range(first - pd.Timedelta(days=before), periods=before + after, freq="D")
+    t = np.arange(len(times))[:, None]
+    wave = 2 * np.cos(np.deg2rad(lons)[None, :] * 2 - 2 * np.pi * t / 40)
+    full = ("number", "time", "latitude", "longitude")
+    shape = (members, len(times), len(lats), len(lons))
+    mjo = np.broadcast_to(wave[None, :, None, :], shape).astype("float32")
+    west = 0.2 * mjo[..., ::-1]
+    mm = {"units": "mm day-1"}
+    data = {
+        "precip_anomaly": (full, (rng.normal(0, 3, shape) + mjo).astype("float32"), mm),
+        "precip_mjo": (full, mjo, {**mm, "zonal_wavenumber": "(0, 9)", "period_days": "(20, 100)"}),
+    }
+    attrs = {"forecast_reference_time": "2026-11-30", "first_forecast_day": "2026-11-30"}
+    coords = {
+        "number": np.arange(members),
+        "time": times,
+        "latitude": lats,
+        "longitude": lons,
+        "is_forecast": ("time", np.asarray(times >= first)),
+    }
+    if check:
+        band = ("number", "time", "longitude")
+        data["precip_mjo_tight_5s5n"] = (band, 0.7 * mjo[:, :, 0], mm)
+        if check == "full":
+            data["precip_mjo_westward"] = (full, west, mm)
+        else:
+            data["precip_mjo_westward_5s5n"] = (band, west[:, :, 0], mm)
+        checks = [("mjo_check_tight_ratio", (0.5, np.nan, 0.7), "1"),
+                  ("mjo_check_k0_share", (0.2, 0.1, 0.05), "1")]  # fmt: skip
+        if check == "full":
+            checks += [
+                ("mjo_check_net_eastward", (1.5, 1.2, 3.0), "mm2 day-2"),
+                ("mjo_check_propagating_share", (0.4, 0.3, 0.6), "1"),
+            ]
+            net = (mjo[:, :, 0] ** 2 - west[:, :, 0] ** 2).astype("float32")
+            data["mjo_check_net_eastward_5s5n"] = (
+                band,
+                net,
+                {
+                    "units": "mm2 day-2",
+                    "first_centred_day": f"{times[15]:%Y-%m-%d}",
+                    "last_centred_day": f"{times[-16]:%Y-%m-%d}",
+                },
+            )
+            data["mjo_check_net_eastward_normal_5s5n"] = (
+                ("time", "longitude"),
+                np.full((len(times), len(lons)), 1.0, "float32"),
+                {"units": "mm2 day-2"},
+            )
+        else:
+            checks.append(("mjo_check_east_west_ratio", (1.5, 1.2, 3.0), "1"))
+        for name, v, units in checks:
+            data[name] = (
+                ("check_window", "longitude"),
+                np.repeat(np.array(v, "float32")[:, None], len(lons), axis=1),
+                {"units": units},
+            )
+        coords["check_window"] = ["observed", "forecast", "climate"]
+        attrs["tight_band"] = "eastward k 1-5, 30-96 days"
+    ds = xr.Dataset(data, coords=coords, attrs=attrs)
+    ds["latitude"].attrs.update(standard_name="latitude", units="degrees_north")
+    ds["longitude"].attrs.update(standard_name="longitude", units="degrees_east")
+    return ds
+
+
 def write_zarr(ds, path):
     """Write a consolidated Zarr store."""
     ds.to_zarr(path, mode="w", consolidated=True)

@@ -22,8 +22,9 @@ from weather_skills_core import Dataset, UsageError, weather_skill
 # Auto-populated by the version-bump CI workflow. Do not edit manually.
 _SKILL_VERSION = "0.0.1"
 
-LAT = 5.0  # the band precip-mjo-filter's check fields and ratios use
-PANELS = ("raw", "mjo", "tight", "west")
+LAT = 5.0  # the band precip-mjo-filter's check fields use
+PANELS = ("raw", "mjo", "tight", "west", "net")
+DEFAULT_PANELS = ("raw", "mjo", "west", "net")
 # Brown (dry) to blue (wet); the first and last colours are the under / over extensions.
 COLORS = (
     "#543005", "#8c510a", "#bf812d", "#dfc27d", "#f6e8c3", "#ffffff",
@@ -32,6 +33,13 @@ COLORS = (
 RAW_LEVELS = (-10, -6, -4, -2, -1, 1, 2, 4, 6, 10)  # mm day-1
 FILTERED_LEVELS = (-4, -3, -2, -1, -0.5, 0.5, 1, 2, 3, 4)  # mm day-1
 CONTOUR_LEVELS = (0.5, 1, 2, 3, 4, 5)  # MJO-filtered contours on the unfiltered panel
+NET_CONTOUR_LEVELS = (1, 2, 3)  # sparser on the net panel
+# Blue (less eastward than normal) to red (more eastward than normal), with under / over.
+NET_COLORS = (
+    "#053061", "#2166ac", "#4393c3", "#92c5de", "#d1e5f0", "#f7f7f7",
+    "#fddbc7", "#f4a582", "#d6604d", "#b2182b", "#67001f",
+)  # fmt: skip
+NET_LEVELS = (-6, -4, -2, -1, -0.5, 0.5, 1, 2, 4, 6)  # (mm day-1)^2
 REGIONS = {"Indian Ocean": (60, 90)}
 
 
@@ -55,18 +63,18 @@ def _lon_0_360(x):
     return x.assign_coords(longitude=x.longitude % 360).sortby("longitude")
 
 
-def _colormap(levels):
+def _colormap(levels, colors=COLORS):
     from matplotlib.colors import BoundaryNorm, ListedColormap
 
-    cmap = ListedColormap(COLORS[1:-1]).with_extremes(under=COLORS[0], over=COLORS[-1])
+    cmap = ListedColormap(colors[1:-1]).with_extremes(under=colors[0], over=colors[-1])
     return cmap, BoundaryNorm(levels, cmap.N)
 
 
 def _check_text(ds, regions):
-    """One line per region: the MJO check ratios, observed / forecast (IMERG climate)."""
+    """One line per region: the MJO check values, observed / forecast (IMERG climate)."""
     import numpy as np
 
-    if "mjo_check_east_west_ratio" not in ds.data_vars:
+    if "mjo_check_net_eastward" not in ds.data_vars:
         return ""
     lines = []
     lon = ds.longitude.values % 360
@@ -79,14 +87,15 @@ def _check_text(ds, regions):
         if not sel.any():
             continue
         parts = []
-        for var, label in (
-            ("mjo_check_east_west_ratio", "east/west variance"),
-            ("mjo_check_tight_ratio", "tight/MJO amplitude"),
-            ("mjo_check_k0_share", "k=0 share"),
+        for var, label, fmt in (
+            ("mjo_check_net_eastward", "net eastward", "+.2f"),
+            ("mjo_check_propagating_share", "propagating share", "+.2f"),
+            ("mjo_check_tight_ratio", "tight/MJO", ".2f"),
+            ("mjo_check_k0_share", "k=0 share", ".2f"),
         ):
             v = ds[var].isel(longitude=sel).mean("longitude").values
-            fc = "n/a" if np.isnan(v[1]) else f"{v[1]:.2f}"
-            parts.append(f"{label} {v[0]:.2f} obs / {fc} fc ({v[2]:.2f} clim)")
+            fc = "n/a" if np.isnan(v[1]) else format(v[1], fmt)
+            parts.append(f"{label} {v[0]:{fmt}} obs / {fc} fc ({v[2]:{fmt}} clim)")
         lines.append(f"{name} {w:g}-{e:g}E: " + ";  ".join(parts))
     return "\n".join(lines)
 
@@ -111,8 +120,9 @@ def _check_text(ds, regions):
     choices=PANELS,
     default=None,
     help="Panels to draw, repeat for several: raw (unfiltered, with MJO contours), mjo (the MJO "
-    "band), tight (the stricter band), west (the westward mirror of the MJO band). "
-    "Default: all four.",
+    "band), tight (the stricter band), west (the westward mirror of the MJO band), net (net "
+    "eastward variance minus its IMERG normal, with MJO contours). Default: raw, mjo, west and "
+    "net, those the input holds.",
 )
 @weather_skill.argument(
     "--smooth-days",
@@ -156,7 +166,8 @@ def plot_precip_mjo_hovmoller(
     **kwargs,
 ):
     """Draw unfiltered and MJO-filtered 5S-5N precipitation side by side (time-longitude), with
-    the tight-band and westward panels from precip-mjo-filter's MJO check."""
+    the westward, tight-band and net-eastward-variance panels from precip-mjo-filter's MJO
+    check."""
     import matplotlib
 
     matplotlib.use("Agg")
@@ -168,8 +179,21 @@ def plot_precip_mjo_hovmoller(
     ds = dequantify_dataset(ds)
     if "precip_mjo" not in ds.data_vars or "first_forecast_day" not in ds.attrs:
         raise UsageError("input is not precip-mjo-filter output (no precip_mjo variable)")
-    panels = list(dict.fromkeys(panels or PANELS))
-    need = {"tight": "precip_mjo_tight_5s5n", "west": "precip_mjo_westward_5s5n"}
+    # The westward field covers every latitude in newer precip-mjo-filter output; outputs
+    # written by the first version of the MJO check hold only its 5S-5N mean.
+    west_var = next(
+        (v for v in ("precip_mjo_westward", "precip_mjo_westward_5s5n") if v in ds.data_vars),
+        "precip_mjo_westward",
+    )
+    need = {
+        "tight": "precip_mjo_tight_5s5n",
+        "west": west_var,
+        "net": "mjo_check_net_eastward_5s5n",
+    }
+    if panels:
+        panels = list(dict.fromkeys(panels))
+    else:
+        panels = [p for p in DEFAULT_PANELS if p not in need or need[p] in ds.data_vars]
     for p in panels:
         if p in need and need[p] not in ds.data_vars:
             raise UsageError(
@@ -205,8 +229,14 @@ def plot_precip_mjo_hovmoller(
         "raw": raw,
         "mjo": hov("precip_mjo"),
         "tight": hov("precip_mjo_tight_5s5n", band=False) if "tight" in panels else None,
-        "west": hov("precip_mjo_westward_5s5n", band=False) if "west" in panels else None,
+        "west": hov(west_var, band="latitude" in ds[west_var].dims) if "west" in panels else None,
     }
+    if "net" in panels:
+        net = hov("mjo_check_net_eastward_5s5n", band=False)
+        normal_var = "mjo_check_net_eastward_normal_5s5n"
+        if normal_var in ds.data_vars:
+            net = net - hov(normal_var, band=False)
+        fields["net"] = net
     mjo_attrs = ds["precip_mjo"].attrs
     titles = {
         "raw": f"Unfiltered ({smooth_days}-day mean)\ncontours: MJO band"
@@ -219,10 +249,9 @@ def plot_precip_mjo_hovmoller(
             )
         ),
         "tight": f"Tight band\n{ds.attrs.get('tight_band', '')}",
-        "west": "Westward mirror\n"
-        + ds.get("precip_mjo_westward_5s5n", raw)
-        .attrs.get("long_name", "")
-        .split("filtered to ")[-1],
+        "west": "Westward mirror\nwestward k 1-9, 20-100 days",
+        "net": "Net eastward variance minus normal\n(31-day running, grey = one-sided;\n"
+        "contours: MJO band)",
     }
 
     fig, axes = plt.subplots(
@@ -231,27 +260,43 @@ def plot_precip_mjo_hovmoller(
     axes = axes[0]
     raw_cmap, raw_norm = _colormap(RAW_LEVELS)
     flt_cmap, flt_norm = _colormap(FILTERED_LEVELS)
+    net_cmap, net_norm = _colormap(NET_LEVELS, NET_COLORS)
+    kinds = {"raw": "raw", "net": "net"}
     pcs = {}
     for ax, p in zip(axes, panels, strict=True):
         f = fields[p]
-        cmap, norm = (raw_cmap, raw_norm) if p == "raw" else (flt_cmap, flt_norm)
-        pcs[p == "raw"] = ax.pcolormesh(
+        kind = kinds.get(p, "filtered")
+        cmap, norm = {
+            "raw": (raw_cmap, raw_norm),
+            "net": (net_cmap, net_norm),
+            "filtered": (flt_cmap, flt_norm),
+        }[kind]
+        pcs[kind] = ax.pcolormesh(
             f.longitude, f.time, f.values, cmap=cmap, norm=norm, shading="nearest"
         )
-        if p == "raw":
+        if p in ("raw", "net"):
             m = fields["mjo"]
-            ax.contour(
-                m.longitude, m.time, m.values, levels=CONTOUR_LEVELS, colors="k", linewidths=0.8
-            )
+            levels = CONTOUR_LEVELS if p == "raw" else NET_CONTOUR_LEVELS
+            ax.contour(m.longitude, m.time, m.values, levels=levels, colors="k", linewidths=0.8)
             ax.contour(
                 m.longitude,
                 m.time,
                 m.values,
-                levels=[-v for v in CONTOUR_LEVELS[::-1]],
-                colors="#b2182b",
+                levels=[-v for v in levels[::-1]],
+                colors="#b2182b" if p == "raw" else "k",
                 linewidths=0.8,
                 linestyles="--",
             )
+        if p == "net":
+            # grey where the running window is one-sided (the ends of the filter's record)
+            attrs = ds["mjo_check_net_eastward_5s5n"].attrs
+            t0, t1 = f.time.values[0], f.time.values[-1]
+            for key, at_start in (("first_centred_day", True), ("last_centred_day", False)):
+                if key in attrs:
+                    day = pd.Timestamp(attrs[key]).to_datetime64()
+                    a, b = (t0, day) if at_start else (day, t1)
+                    if a < b:
+                        ax.axhspan(a, b, color="0.5", alpha=0.3, lw=0, zorder=4)
         ax.axhline(first, color="k", lw=1.5)
         ax.text(
             150,
@@ -289,12 +334,15 @@ def plot_precip_mjo_hovmoller(
     bottom = 0.22 if note else 0.17
     fig.subplots_adjust(left=0.07, right=0.98, top=0.86, bottom=bottom, wspace=0.08)
     bars = [(pcs[k], levels, label) for k, levels, label in (
-        (True, RAW_LEVELS, "unfiltered anomaly (mm day$^{-1}$)"),
-        (False, FILTERED_LEVELS, "filtered anomaly (mm day$^{-1}$)"),
+        ("raw", RAW_LEVELS, "unfiltered anomaly (mm day$^{-1}$)"),
+        ("filtered", FILTERED_LEVELS, "filtered anomaly (mm day$^{-1}$)"),
+        ("net", NET_LEVELS, ("net eastward variance minus normal ((mm day$^{-1}$)$^2$)\n"
+                             "red = more eastward than normal")),
     ) if k in pcs]  # fmt: skip
-    width = 0.36 if len(bars) == 2 else 0.5
+    slot = 0.9 / len(bars)
+    width = min(0.5, slot - 0.06)
     for i, (pc, levels, label) in enumerate(bars):
-        left = 0.5 - width / 2 if len(bars) == 1 else (0.1 if i == 0 else 0.54)
+        left = 0.05 + slot * i + (slot - width) / 2
         cax = fig.add_axes((left, bottom - 0.095, width, 0.018))
         fig.colorbar(
             pc, cax=cax, orientation="horizontal", extend="both", ticks=levels, label=label

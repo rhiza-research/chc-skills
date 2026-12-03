@@ -136,15 +136,15 @@ def _uniform(times, lons, period=40):
 
 
 @pytest.mark.parametrize(
-    ("signal", "east_west", "tight", "k0"),
+    ("signal", "share", "tight", "k0"),
     [
-        ("east", (5, None), (0.7, None), (None, 0.1)),
-        ("west", (None, 0.2), (None, None), (None, None)),
-        ("standing", (0.7, 1.4), (None, None), (None, 0.1)),
+        ("east", (0.8, None), (0.7, None), (None, 0.1)),
+        ("west", (None, -0.8), (None, None), (None, None)),
+        ("standing", (-0.3, 0.3), (None, None), (None, 0.1)),
         ("uniform", (None, None), (None, 0.3), (0.8, None)),
     ],
 )
-def test_mjo_check(mod, tmp_path, capsys, signal, east_west, tight, k0):
+def test_mjo_check(mod, tmp_path, capsys, signal, share, tight, k0):
     signals = {
         "east": lambda t, x: _wave(t, x, 2, 40),
         "west": lambda t, x: _wave(t, x, -2, 40),
@@ -155,15 +155,35 @@ def test_mjo_check(mod, tmp_path, capsys, signal, east_west, tight, k0):
     result = _run(
         mod, tmp_path, _forecast(tmp_path, n_step=20), tmp_path / "c.zarr", "--leadin-days", "500"
     )
-    assert "MJO check, 5S-5N (last 90 observed days" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "MJO check, 5S-5N (last 90 observed days" in err
+    assert "net eastward" in err
     assert result["precip_mjo_tight_5s5n"].dims == ("number", "time", "longitude")
-    assert result["precip_mjo_westward_5s5n"].sizes["time"] == result.sizes["time"]
+    assert result["precip_mjo_westward"].dims == result["precip_mjo"].dims
+    run = result["mjo_check_net_eastward_5s5n"]
+    assert run.dims == ("number", "time", "longitude")
+    assert run.attrs["units"] == "mm2 day-2"
+    normal = result["mjo_check_net_eastward_normal_5s5n"]
+    assert normal.dims == ("time", "longitude")
+    assert normal.notnull().all()
+    obs = {"time": ~result.is_forecast.values}
+    west = float(result["precip_mjo_westward"].isel(obs).sel(latitude=0.0).std())
+    east = float(result["precip_mjo"].isel(obs).sel(latitude=0.0).std())
+    net = float(result["mjo_check_net_eastward"].sel(check_window="observed").mean())
+    if signal == "west":
+        assert west > 3 * east
+        assert net < -1
+        assert float(run.isel(obs).mean()) < -1
+    if signal == "east":
+        assert east > 3 * west
+        assert net > 1
+        assert float(run.isel(obs).mean()) > 1
     observed = {
         name: float(result[f"mjo_check_{name}"].sel(check_window="observed").mean())
-        for name in ("east_west_ratio", "tight_ratio", "k0_share")
+        for name in ("propagating_share", "tight_ratio", "k0_share")
     }
     for name, (lo, hi) in (
-        ("east_west_ratio", east_west),
+        ("propagating_share", share),
         ("tight_ratio", tight),
         ("k0_share", k0),
     ):
@@ -172,11 +192,20 @@ def test_mjo_check(mod, tmp_path, capsys, signal, east_west, tight, k0):
         if hi is not None:
             assert observed[name] < hi, (name, observed)
     assert result["mjo_check_tight_ratio"].sel(check_window="climate").notnull().all()
+    assert result["mjo_check_net_eastward"].sel(check_window="climate").notnull().all()
+
+
+def test_running_mean(mod):
+    x = np.arange(10.0)[:, None]
+    out = mod._running_mean(x, 5)
+    assert out[5, 0] == pytest.approx(5.0)
+    assert out[0, 0] == pytest.approx(1.0)  # one-sided: days 0-2
+    assert out[-1, 0] == pytest.approx(8.0)
 
 
 def test_check_skipped_for_short_forecast(mod, tmp_path):
     result = _run(mod, tmp_path, _forecast(tmp_path), tmp_path / "c.zarr")
-    assert result["mjo_check_east_west_ratio"].sel(check_window="forecast").isnull().all()
+    assert result["mjo_check_net_eastward"].sel(check_window="forecast").isnull().all()
 
 
 @pytest.mark.parametrize("band", ["1-5", "5-1/30-96", "1-5/30-200", "a-b/c-d"])

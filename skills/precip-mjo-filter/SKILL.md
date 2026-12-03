@@ -1,6 +1,6 @@
 ---
 name: precip-mjo-filter
-description: "Filter a precipitation forecast from any global model (ECMWF IFS, AIFS, GEFS, GFS, ...; ensemble or deterministic, any grid, any step length) into its MJO signal (eastward wavenumbers 0-9, 20-100 days) for every member, with the padded wavenumber-frequency method of Janiga et al. (2018) that olr-wave-filter uses, on an IMERG Late lead-in and climatology. It also writes an MJO check (tight-band and westward fields, east/west and tight/MJO ratios against the IMERG climate), because the filter shows eastward bands even when the rain is not an MJO. Use when a task needs MJO-filtered rainfall from a forecast, the MJO's share of forecast rainfall anomalies, or a rainfall-based MJO to compare with the OLR-based one or between models."
+description: "Filter a precipitation forecast from any global model (ECMWF IFS, AIFS, GEFS, GFS, ...; ensemble or deterministic, any grid, any step length) into its MJO signal (eastward wavenumbers 0-9, 20-100 days) for every member, with the padded wavenumber-frequency method of Janiga et al. (2018) that olr-wave-filter uses, on an IMERG Late lead-in and climatology. It also writes an MJO check (tight-band and westward fields, net eastward variance against its IMERG normal, tight/MJO ratio), because the filter shows eastward bands even when the rain is not an MJO. Use when a task needs MJO-filtered rainfall from a forecast, the MJO's share of forecast rainfall anomalies, or a rainfall-based MJO to compare with the OLR-based one or between models."
 license: MIT
 compatibility: Requires Python 3.12 and uv. Reads the daily IMERG archive from the public GCS bucket africa-forecasting-data (HTTPS), newer IMERG Late days from dynamical.org, and (with --bias-correct) Planette's public S3 store; no credentials required.
 allowed-tools: Bash(uv run ${CLAUDE_SKILL_DIR}/scripts/precip_mjo_filter.py *)
@@ -61,17 +61,26 @@ The grid is 1.5°, with latitudes south to north. All fields are in `mm day-1`, 
 | `precip_mjo_clim_amp_p90`, `_p99` | phase, lon | seasonal IMERG 90th and 99th percentiles of the local amplitude in each phase. The phase is that of (A, B), with phase 5 = wettest. |
 | `precip_mjo_clim_amp_p90_all` | lon | seasonal IMERG 90th percentile of the local amplitude |
 | `precip_mjo_tight_5s5n` | number, time, lon | 5S-5N mean anomaly filtered to the tight band (`--tight-band`) |
-| `precip_mjo_westward_5s5n` | number, time, lon | 5S-5N mean anomaly filtered to the westward mirror of the MJO band (westward k 1-9, 20-100 days) |
+| `precip_mjo_westward` | number, time, lat, lon | anomaly filtered to the westward mirror of the MJO band (westward k 1-9, 20-100 days), every latitude, for maps beside `precip_mjo` (`plot-precip-mjo-maps`) |
+| `mjo_check_net_eastward` | check_window, lon | net eastward variance in `mm2 day-2`: the 5S-5N mean square of eastward k 1-9 minus that of westward k 1-9, 20-100 days (below) |
+| `mjo_check_propagating_share` | check_window, lon | (east − west) / (east + west) of the same variances: −1 all westward, 0 standing, +1 all eastward |
 | `mjo_check_tight_ratio` | check_window, lon | rms amplitude of the tight band over that of the MJO band |
-| `mjo_check_east_west_ratio` | check_window, lon | variance of eastward over westward k 1-9, 20-100 days |
 | `mjo_check_k0_share` | check_window, lon | share of the MJO band's variance at wavenumber 0 (the whole belt wet or dry together) |
+| `mjo_check_net_eastward_5s5n` | number, time, lon | net eastward variance over a running 31-day window, per member. Attrs `first_centred_day` and `last_centred_day` bound the days with a full window; outside them it is one-sided. |
+| `mjo_check_net_eastward_normal_5s5n` | time, lon | IMERG normal of the running net eastward variance for each calendar day (`--clim-years` less a year at each end, smoothed over ±7 days) |
 
 `check_window` has three values:
 - `observed`: the last 90 IMERG days before the forecast.
 - `forecast`: every member's forecast days. NaN for forecasts under 20 days.
 - `climate`: IMERG days within 60 days of the forecast's calendar day, in `--clim-years` less a year at each end.
 
-The ratios are for 5S-5N, smoothed over ±15° of longitude. The run also prints them for Africa, the Indian Ocean, the Maritime Continent and the West Pacific.
+The `check_window` values are for 5S-5N, smoothed over ±15° of longitude, and the variances are means over members and days. The run prints them for Africa, the Indian Ocean, the Maritime Continent and the West Pacific.
+
+Net eastward variance is the main check:
+- Eastward k 1-9 is `precip_mjo` minus its zonal mean (the zonal mean is its wavenumber-0 part). Each 5S-5N row is squared before the cos(lat)-weighted mean, so signals north and south of the equator don't cancel.
+- Strong and moving east gives a large positive value; weak or standing rain gives about 0; westward-moving rain gives a negative value.
+- Read it against its normal. In the normal, the MJO's rain shows as a belt from about 50E to 180, strongest over 60-120E. It is near 0 over Africa (Kenya about +0.1 to +0.3) and east of the dateline even in a normal year, so a value there is small in absolute terms.
+- It replaces the earlier east/west ratio, which blew up where both variances are small (dry land, east of the dateline) and hid how strong the signal was.
 
 ### Notes
 - Steps:
@@ -94,7 +103,8 @@ The ratios are for 5S-5N, smoothed over ±15° of longitude. The run also prints
   - Archive years are cached under `--obs-cache` once complete. The current year is downloaded again on every run.
   - dynamical.org days are cached per 30-day block, including the newest partial block, so rerunning an init needs no IMERG download.
   - With the archive current, a first run on an empty cache takes about a minute: about 65 MB of archive, plus the Planette read with `--bias-correct`.
-  - Filtering 101 members takes about 2 minutes. At `--lat-max 15` the output is about 0.4 GB for 101 members × 136 days.
+  - Filtering 101 members takes about 2 minutes. At `--lat-max 15` the output is about 0.8 GB for 101 members × 136 days, half of it the westward field.
+  - The MJO check adds an FFT of the 5S-5N mean per member batch and a 5S-5N per-row filter of the IMERG climate record.
   - Regridding reads one member at a time. A 0.25° input is as big as its download, so fetch only the latitudes you need.
 - Forecast length changes the result:
   - The series after the last forecast day is zeros, and the filter spreads them into the days before. The same rainfall filtered from a shorter forecast gives a different MJO, most of all in its last week.
@@ -128,7 +138,7 @@ A filtered "MJO" is a hypothesis to check, not evidence.
 **When you report filtered results, always:**
 1. Say in one or two sentences that the filtered signal may not be an MJO, and why.
 2. Quote the MJO-check line printed for the region asked about, next to its climate value. These suggest it is not mainly an MJO:
-   - east/west variance well below the climate value. Over the Indian Ocean in autumn 2026, 1.6 against a climate value of 2.6 came with no MJO in RMM in September and October.
+   - net eastward variance well below the climate value, or negative. Over 60-90E in September-October 2026 it was +2.1 against a normal of +5.4, and over 34-42E (Kenya) −2.2 against +0.1. RMM showed no MJO then; the only MJO RMM saw that autumn, around 9 November, came with +10.4 against +8.9.
    - tight/MJO amplitude well below the climate value: the power is at wavenumber 0 or at 20-30 days.
    - a k=0 share well above the climate value.
 3. Offer the checks below, and run them only if the user asks.
@@ -137,9 +147,10 @@ A filtered "MJO" is a hypothesis to check, not evidence.
 |---|---|---|
 | Does the unfiltered rain move? | `plot-precip-mjo-hovmoller` on this output | The raw wet patch moves east at about 4-8 m/s (35-70° in 10 days). Vertical stripes in the raw panel under diagonal contours mean a standing signal. |
 | Does it continue past the Maritime Continent? | the same figure | The band carries on past about 120E into the West Pacific. |
-| Is the westward band as strong? | the `west` panel of that figure, and `mjo_check_east_west_ratio` | The westward panel is clearly weaker. |
+| Is the westward band as strong? | the `west` and `net` panels of that figure, `plot-precip-mjo-maps` (weekly east and west maps side by side, with each week's net eastward variance), and `mjo_check_net_eastward` | The westward field is clearly weaker near the equator. The same wet and dry areas in the east and west maps, at the same time, mean rain pulsing in place. Westward bands 5-15° off the equator are more likely equatorial Rossby waves, a separate westward-moving signal. |
 | Does an independent index agree? | `mjo-rmm-index` (OLR and winds from the same init) with `plot-rmm-phase` | RMM amplitude is at least 1, and the phase matches the filtered wet area: Indian Ocean 2-3, Maritime Continent 4-5, West Pacific 6-7, Western Hemisphere and Africa 8-1. It turns anticlockwise about one phase every 5-7 days. RMM stuck in one phase for weeks is a slow background signal. |
 | Does the raw anomaly agree? | `precip_anomaly` against `precip_mjo` | A large filtered anomaly over near-normal raw rain was spread in from elsewhere. |
+| Are the dry phases real? | the raw panel, around the strongest wet events | A 20-100 day band-pass can't output a lone wet burst: it adds dry lobes 2-4 weeks before and after. Those lobes move east with the burst, so net eastward variance does not flag them. A real suppressed phase has its own dry anomaly in the raw rain, traceable upstream over the Indian Ocean. |
 
 Treat RMM with care too. Since 2014 BoM removes only the previous 120 days' mean, not ENSO, and `mjo-rmm-index` does the same. In strong El Niño, La Niña or IOD years, part of the RMM amplitude is that background, and the phase leans towards its pattern: phases 8-2 in the El Niño autumns of 2015 and 2026.
 
