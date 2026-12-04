@@ -18,6 +18,7 @@ position figures, and the DWD ICON-EPS ensemble regridded from its triangular gr
 | [`iod-mode-index`](skills/iod-mode-index/) | Dipole Mode Index (West − East) plus west/east box means from a pre-computed temperature anomaly |
 | [`iod-enso-fetch`](skills/iod-enso-fetch/) | Fetch BoM IOD / ENSO observation or ACCESS-S forecast PNGs, or official index values as a Zarr (`--format data` / `-o *.zarr`) |
 | [`analog-years`](skills/analog-years/) | Analog years for a `--date` (stub: 2026 → 1982, 1994, 1997, 2006, 2015, 2019, 2023; other years error) |
+| [`reference-season`](skills/reference-season/) | Move dates by whole years onto one reference season (`--season-start MM-DD`), so analog years, climatology, the current year and forecast valid dates share one date axis; `--stack` puts many seasons on a `season_year` dim |
 | [`mjo-forecast-fetch`](skills/mjo-forecast-fetch/) | Fetch the latest CPC CLIVAR MJO Wheeler–Hendon phase-space PNG (GEFS, CFS, CMC, JMA, ECMWF 15-day, ECMWF 46-day extended range, BoM) |
 | [`ncics-mjo-png`](skills/ncics-mjo-png/) | Fetch an NCICS MJO / equatorial-wave map or Hovmöller PNG (default live Africa 7-day OLR map; `--date` for archive snapshots; `--product hovmoller` for tropics 15S–15N) |
 | [`olr-wave-filter`](skills/olr-wave-filter/) | Filter an ensemble OLR forecast (dynamical-fetch, every longitude) into MJO, Kelvin, ER, MRG/TD and low-frequency waves for every member, with a 90-day ERA5 lead-in from the public `africa-forecasting-data` bucket (Janiga et al. 2018; optional reforecast bias correction) |
@@ -57,6 +58,9 @@ uv run skills/iod-enso-fetch/scripts/fetch.py \
 
 # Analog years for 2026 (stub)
 uv run skills/analog-years/scripts/analog_years.py --date 2026-09-01
+
+# Put the 1982 Aug-Jul season on the 1999-2000 reference axis to overlay it with other years
+uv run skills/reference-season/scripts/reference_season.py \n  -i /tmp/area_1982.zarr --season-start 08-01 -o /tmp/ref_area_1982.zarr
 
 # Latest CPC MJO phase-space diagram (GEFS, bias-corrected by default)
 uv run skills/mjo-forecast-fetch/scripts/fetch.py --model gefs -o /tmp/mjo.png
