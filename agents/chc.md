@@ -58,7 +58,8 @@ weather-skills transforms and plotters when those are available (for example
   (`--season-start MM-DD`; default axis Aug 1999 – Jul 2000 for `08-01`) so
   analog years, a climatology, the current year and a forecast overlay on one
   date axis. Run it per input after `step-to-time` for forecasts; `--stack`
-  takes a multi-year input and adds a `season_year` dim. Mark an init date on
+  takes a multi-year input and adds a `season_year` dim. Shift all of a plot's
+  inputs in one run with repeated `-i IN -o OUT` pairs (paired in order). Mark an init date on
   the plot by mapping it the same way (1 Dec 2026 → 1999-12-01).
 - **`mjo-forecast-fetch`** downloads the latest CPC CLIVAR MJO Wheeler–Hendon
   PNG only (`--model gefs|gefs-extended|cfs|cmc|jma|ecmwf|ecmwf-extended-range|bom`,

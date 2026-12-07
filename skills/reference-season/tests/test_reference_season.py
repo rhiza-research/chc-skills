@@ -218,3 +218,89 @@ def test_season_year_helper(mod, t, start, expected):
     import datetime as dt
 
     assert mod.season_year(dt.date.fromisoformat(t), *start) == expected
+
+
+def _write_inputs(tmp_path, *datasets):
+    return [write_zarr(d, tmp_path / f"in{n}.zarr") for n, d in enumerate(datasets)]
+
+
+def test_several_inputs_paired_with_outputs(mod, tmp_path, capsys):
+    a = _series(["1982-08-01", "1982-08-02"])
+    b = _series(["2026-12-29", "2027-01-05"])
+    paths = _write_inputs(tmp_path, a, b)
+    outs = [tmp_path / "ref_a.zarr", tmp_path / "ref_b.zarr"]
+    run_skill(
+        mod.reference_season,
+        "--season-start", "08-01",
+        "-i", str(paths[0]), "-o", str(outs[0]),
+        "-i", str(paths[1]), "-o", str(outs[1]),
+    )  # fmt: skip
+    ra = xr.open_zarr(outs[0], consolidated=True).load()
+    rb = xr.open_zarr(outs[1], consolidated=True).load()
+    assert _dates(ra["time"].values) == ["1999-08-01", "1999-08-02"]
+    assert _dates(rb["time"].values) == ["1999-12-29", "2000-01-05"]
+    assert ra["season_year"].values.tolist() == [1982, 1982]
+    assert rb["season_year"].values.tolist() == [2026, 2026]
+    assert "weather_skills_history" in ra.attrs and "weather_skills_history" in rb.attrs
+    out = capsys.readouterr().out.strip().splitlines()
+    assert out == [
+        f"{paths[0]}: 1982: 1982-08-01 -> 1999-08-01",
+        f"{paths[1]}: 2026: 2026-12-29 -> 1999-12-29",
+    ]
+
+
+def test_outputs_keep_their_own_attrs(mod, tmp_path):
+    a = _series(["1982-08-01"])
+    a.attrs["title"] = "analog"
+    a["precip"].attrs["climatology_years"] = "1991-2020"
+    b = _series(["2026-08-01"])
+    paths = _write_inputs(tmp_path, a, b)
+    outs = [tmp_path / "ra.zarr", tmp_path / "rb.zarr"]
+    run_skill(
+        mod.reference_season,
+        "--season-start", "08-01",
+        "-i", str(paths[0]), "-o", str(outs[0]),
+        "-i", str(paths[1]), "-o", str(outs[1]),
+    )  # fmt: skip
+    ra = xr.open_zarr(outs[0], consolidated=True)
+    rb = xr.open_zarr(outs[1], consolidated=True)
+    assert ra.attrs["title"] == "analog"
+    assert ra["precip"].attrs["climatology_years"] == "1991-2020"
+    assert "title" not in rb.attrs
+    assert "climatology_years" not in rb["precip"].attrs
+
+
+def test_input_output_count_mismatch(mod, tmp_path, capsys):
+    paths = _write_inputs(tmp_path, _series(["1982-08-01"]), _series(["1983-08-01"]))
+    with pytest.raises(SystemExit) as exc:
+        run_skill(
+            mod.reference_season,
+            "--season-start", "08-01",
+            "-i", str(paths[0]), "-i", str(paths[1]), "-o", str(tmp_path / "o.zarr"),
+        )  # fmt: skip
+    assert exc.value.code == 2
+    assert "one -o per -i" in capsys.readouterr().err
+
+
+def test_refused_input_writes_nothing_and_is_named(mod, tmp_path, capsys):
+    good = _series(["1982-08-01"])
+    bad = _series(["2006-08-01", "2007-08-01"])  # two seasons, no --stack
+    paths = _write_inputs(tmp_path, good, bad)
+    outs = [tmp_path / "ra.zarr", tmp_path / "rb.zarr"]
+    with pytest.raises(SystemExit) as exc:
+        run_skill(
+            mod.reference_season,
+            "--season-start", "08-01",
+            "-i", str(paths[0]), "-o", str(outs[0]),
+            "-i", str(paths[1]), "-o", str(outs[1]),
+        )  # fmt: skip
+    assert exc.value.code == 2
+    assert str(paths[1]) in capsys.readouterr().err
+    assert not outs[0].exists() and not outs[1].exists()
+
+
+def test_output_same_as_input_refused(mod, tmp_path):
+    (path,) = _write_inputs(tmp_path, _series(["1982-08-01"]))
+    with pytest.raises(SystemExit) as exc:
+        run_skill(mod.reference_season, "--season-start", "08-01", "-i", str(path), "-o", str(path))
+    assert exc.value.code == 2

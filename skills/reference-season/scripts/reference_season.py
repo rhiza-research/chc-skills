@@ -173,53 +173,14 @@ def _map_part(part, dim, bname, offset, feb29):
     return out, dropped
 
 
-@weather_skill(name="reference-season", version=_SKILL_VERSION)
-@weather_skill.argument(
-    "-i",
-    "--input",
-    type=Dataset("any"),
-    required=True,
-    dest="ds",
-    help="Zarr with a time axis of dates (gridded, station or area mean).",
-)
-@weather_skill.argument(
-    "--season-start",
-    required=True,
-    help="First day of each season, MM-DD (02-29 not allowed). Dates on or after it "
-    "belong to that year's season.",
-)
-@weather_skill.argument(
-    "--reference-year",
-    type=int,
-    help="Year the reference season starts in. Default: 1999 for a season starting "
-    "March-December, 2000 for January-February, so the season holds 29 Feb 2000.",
-)
-@weather_skill.argument(
-    "--stack",
-    action="store_true",
-    help="Allow several seasons: output gets a leading season_year dim, all seasons on "
-    "one shared reference time axis (missing cells NaN).",
-)
-@weather_skill.argument("--time-dim", default="time", help="Axis to remap (default: time).")
-@weather_skill.argument(
-    "--feb29",
-    choices=["error", "drop", "feb28"],
-    default="error",
-    help="29 Feb source dates when the reference February has 28 days (only with an "
-    "explicit non-leap --reference-year): error (default), drop, or map to 28 Feb.",
-)
-def reference_season(ds, season_start, reference_year, stack, time_dim, feb29, **kwargs):
-    """Move each time label of a weather-skills Zarr by whole calendar years onto one shared
-    reference season, so several years (analog years, climatology, the observed current
-    year, forecast valid dates) plot on one date axis without wrapping at New Year or
-    shifting in leap years."""
+def remap_dataset(ds, *, month, day, ref_year, stack, dim, feb29, season_start):
+    """Map one dataset onto the reference season.
+
+    Returns (mapped dataset, the dequantified input, stdout lines).
+    """
     import numpy as np
     import xarray as xr
     from weather_skills_core.units import dequantify_dataset
-
-    month, day = parse_season_start(season_start)
-    ref_year = default_reference_year(month) if reference_year is None else reference_year
-    dim = time_dim or "time"
 
     for step in _STEP_DIMS:
         if step in ds.dims and ds.sizes[step] > 1:
@@ -259,7 +220,7 @@ def reference_season(ds, season_start, reference_year, stack, time_dim, feb29, *
             f"({', '.join(map(str, found))}); pass --stack or select one season first"
         )
 
-    parts, dropped_all = [], []
+    parts, dropped_all, lines = [], [], []
     for year in found:
         part = ds.isel({dim: np.flatnonzero(years == year)})
         mapped, dropped = _map_part(part, dim, bname, ref_year - year, feb29)
@@ -275,7 +236,7 @@ def reference_season(ds, season_start, reference_year, stack, time_dim, feb29, *
             continue
         first_src = _to_datetimes(mapped["source_time"].values[:1], dim)[0]
         first_new = _to_datetimes(mapped[dim].values[:1], dim)[0]
-        print(f"{year}: {first_src.date().isoformat()} -> {first_new.date().isoformat()}")
+        lines.append(f"{year}: {first_src.date().isoformat()} -> {first_new.date().isoformat()}")
         parts.append((year, mapped))
     if dropped_all:
         listed = ", ".join(d.date().isoformat() for d in dropped_all)
@@ -323,7 +284,132 @@ def reference_season(ds, season_start, reference_year, stack, time_dim, feb29, *
         reference_year=int(ref_year),
         reference_season_end=end.isoformat(),
     )
-    return out
+    return out, ds, lines
+
+
+def _write(out, path, src):
+    """Write one output built from its own input ``src`` only.
+
+    The decorator, given several outputs, fills attrs missing on each from the
+    first input; writing here keeps each output's attrs to its own input. The
+    decorator still stamps the provenance on the returned path.
+    """
+    import shutil
+    import warnings
+
+    from weather_skills_core.decorator import INPUT_PATH_ATTR, prepare_dataset_output
+
+    out = prepare_dataset_output(out, first_ds=src)
+    out.attrs.pop(INPUT_PATH_ATTR, None)
+    for name in out.variables:
+        out[name].encoding = {}
+    if path.is_dir():
+        shutil.rmtree(path)
+    elif path.exists():
+        path.unlink()
+    try:
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message="Consolidated metadata is currently not part")
+            out.to_zarr(path, mode="w", consolidated=True)
+    except Exception:
+        if path.exists():
+            shutil.rmtree(path)
+        raise
+    return path
+
+
+@weather_skill(name="reference-season", version=_SKILL_VERSION)
+@weather_skill.argument(
+    "-i",
+    "--input",
+    type=Dataset("any"),
+    action="append",
+    required=True,
+    dest="ds",
+    help="Zarr with a time axis of dates (gridded, station or area mean). Repeat with one "
+    "-o per -i to process several, paired in order.",
+)
+@weather_skill.argument(
+    "--season-start",
+    required=True,
+    help="First day of each season, MM-DD (02-29 not allowed). Dates on or after it "
+    "belong to that year's season.",
+)
+@weather_skill.argument(
+    "--reference-year",
+    type=int,
+    help="Year the reference season starts in. Default: 1999 for a season starting "
+    "March-December, 2000 for January-February, so the season holds 29 Feb 2000.",
+)
+@weather_skill.argument(
+    "--stack",
+    action="store_true",
+    help="Allow several seasons per input: each output gets a leading season_year dim, all "
+    "seasons on one shared reference time axis (missing cells NaN).",
+)
+@weather_skill.argument("--time-dim", default="time", help="Axis to remap (default: time).")
+@weather_skill.argument(
+    "--feb29",
+    choices=["error", "drop", "feb28"],
+    default="error",
+    help="29 Feb source dates when the reference February has 28 days (only with an "
+    "explicit non-leap --reference-year): error (default), drop, or map to 28 Feb.",
+)
+def reference_season(ds, output, season_start, reference_year, stack, time_dim, feb29, **kwargs):
+    """Move each time label of a weather-skills Zarr by whole calendar years onto one shared
+    reference season, so several years (analog years, climatology, the observed current
+    year, forecast valid dates) plot on one date axis without wrapping at New Year or
+    shifting in leap years. Repeat -i/-o in pairs to process several Zarrs in one run."""
+    from pathlib import Path
+
+    from weather_skills_core.decorator import INPUT_PATH_ATTR
+
+    datasets = ds if isinstance(ds, list) else [ds]
+    outputs = output if isinstance(output, list) else [output] if output is not None else []
+    if len(outputs) != len(datasets):
+        raise UsageError(
+            f"got {len(datasets)} --input and {len(outputs)} --output; pass one -o per -i, "
+            "in the same order"
+        )
+    names = [str(d.attrs.get(INPUT_PATH_ATTR, f"input {n + 1}")) for n, d in enumerate(datasets)]
+    resolved = [Path(p).resolve() for p in outputs]
+    if len(set(resolved)) != len(resolved):
+        raise UsageError("each --output must be a different path")
+    clash = {Path(n).resolve() for n in names} & set(resolved)
+    if clash:
+        raise UsageError(f"--output {min(map(str, clash))} is also an --input; pass a new path")
+
+    month, day = parse_season_start(season_start)
+    ref_year = default_reference_year(month) if reference_year is None else reference_year
+    dim = time_dim or "time"
+
+    # Map everything first, so a refused input writes nothing.
+    results = []
+    for name, one in zip(names, datasets, strict=True):
+        try:
+            results.append(
+                remap_dataset(
+                    one,
+                    month=month,
+                    day=day,
+                    ref_year=ref_year,
+                    stack=stack,
+                    dim=dim,
+                    feb29=feb29,
+                    season_start=season_start,
+                )
+            )
+        except (UsageError, DataError) as exc:
+            if len(datasets) == 1:
+                raise
+            raise type(exc)(f"{name}: {exc}") from None
+
+    written = []
+    for name, (out, src, lines), path in zip(names, results, outputs, strict=True):
+        for line in lines:
+            print(f"{name}: {line}" if len(datasets) > 1 else line)
+        written.append(_write(out, Path(path), src))
+    return written
 
 
 def _collapse_bounds(out, dim, name):
