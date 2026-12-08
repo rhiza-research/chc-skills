@@ -11,7 +11,7 @@
 #   "zarr",
 # ]
 # ///
-"""Render a time-longitude (Hovmoller) PNG of olr-wave-filter output."""
+"""Render a time-longitude (Hovmoller) PNG of tropical-wave-filter output."""
 
 from __future__ import annotations
 
@@ -143,7 +143,7 @@ def _std(ds, wave):
         return float(attrs["amplitude_std_a"]), float(attrs["amplitude_std_b"])
     except KeyError as exc:
         raise UsageError(
-            f"olr_{wave} has no amplitude_std_a/b attrs; rerun olr-wave-filter"
+            f"olr_{wave} has no amplitude_std_a/b attrs; rerun tropical-wave-filter"
         ) from exc
 
 
@@ -361,7 +361,7 @@ def _plot_probability(ds, init, window, waves, lat, highlight, threshold):
     type=Dataset("any"),
     required=True,
     dest="ds",
-    help="olr-wave-filter output Zarr.",
+    help="tropical-wave-filter OLR output Zarr (--field olr).",
 )
 @weather_skill.argument(
     "--style",
@@ -433,7 +433,7 @@ def plot_wave_hovmoller(
     output,
     **kwargs,
 ):
-    """Render a time-longitude (Hovmoller) PNG of olr-wave-filter output."""
+    """Render a time-longitude (Hovmoller) PNG of tropical-wave-filter output."""
     import matplotlib
 
     matplotlib.use("Agg")
@@ -443,14 +443,16 @@ def plot_wave_hovmoller(
 
     ds = dequantify_dataset(ds)
     if "olr_anomaly" not in ds.data_vars or "forecast_reference_time" not in ds.attrs:
-        raise UsageError("input is not olr-wave-filter output (no olr_anomaly variable)")
+        raise UsageError(
+            "input is not tropical-wave-filter OLR output (no olr_anomaly variable; run it with --field olr)"
+        )
     init = pd.Timestamp(ds.attrs["forecast_reference_time"])
     requested = waves is not None
     waves = [w for w in dict.fromkeys(waves or DEFAULT_WAVES[style])]
     missing = [w for w in waves if f"olr_{w}" not in ds.data_vars]
     if missing and (requested or len(missing) == len(waves)):
         raise UsageError(
-            f"the input has no olr_{missing[0]}; rerun olr-wave-filter with --waves {missing[0]}"
+            f"the input has no olr_{missing[0]}; rerun tropical-wave-filter with --waves {missing[0]}"
         )
     waves = [w for w in waves if w not in missing]
     members = member or ["mean", "control"]

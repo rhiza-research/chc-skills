@@ -1,6 +1,6 @@
 ---
 name: plot-wave-phase
-description: "Render a local equatorial-wave phase PNG at one longitude from olr-wave-filter output: weekly or daily phase roses (a wind rose of the wave phase across ensemble members). Use when a briefing asks whether a Kelvin wave, ER wave or the MJO will bring wet or dry phases to a place such as Kenya."
+description: "Render a local equatorial-wave phase PNG at one longitude from tropical-wave-filter output: weekly or daily phase roses (a wind rose of the wave phase across ensemble members). Use when a briefing asks whether a Kelvin wave, ER wave or the MJO will bring wet or dry phases to a place such as Kenya."
 license: MIT
 compatibility: Requires Python 3.12 and uv.
 allowed-tools: Bash(uv run ${CLAUDE_SKILL_DIR}/scripts/plot_wave_phase.py *)
@@ -20,7 +20,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/plot_wave_phase.py -i WAVES.zarr [--wave kelv
 ```
 
 ### Arguments
-- `--input`, `-i` — `olr-wave-filter` output containing the wave.
+- `--input`, `-i` — `tropical-wave-filter` output for OLR (`--field olr`) containing the wave. Output from the older `olr-wave-filter` works too.
 - `--wave` — wave band. Default: `kelvin`.
 - `--lon` — longitude in degrees east; the nearest grid column is used. Default: `37.5` (Kenya).
 - `--kind` — default `rose`.
@@ -34,7 +34,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/plot_wave_phase.py -i WAVES.zarr [--wave kelv
 ### Notes
 - A is the 5S-5N filtered OLR anomaly at the point and B its time derivative.
 - Phases run clockwise: P1 dry (A > 0, suppressed convection), P3 rising, P5 wet, P7 decaying. A passing wave turns clockwise through them. Amplitude 1 equals one seasonal ERA5 standard deviation.
-- The phase scaling uses the `olr_<wave>_local_std_*` variables written by `olr-wave-filter`. A wave the input lacks exits 2.
+- The phase scaling uses the `olr_<wave>_local_std_*` variables written by `tropical-wave-filter`. A wave the input lacks exits 2.
 
 ### Example
 ```bash

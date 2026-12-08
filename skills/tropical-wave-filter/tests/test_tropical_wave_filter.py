@@ -1,4 +1,4 @@
-"""Tests for precip-mjo-filter against a synthetic IMERG record (no network)."""
+"""Tests for tropical-wave-filter on synthetic IMERG and ERA5 records (no network)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import xarray as xr
-from conftest import load_skill, make_forecast, run_skill, write_zarr
+from conftest import load_skill, make_forecast, run_skill, write_era5_archive, write_zarr
 
 LATS = (15.0, 7.5, 0.0, -7.5, -15.0)
 LONS = tuple(np.arange(-180.0, 180.0, 1.5))
@@ -22,7 +22,7 @@ def _wave(times, lons, k, period):
 
 @pytest.fixture
 def mod(monkeypatch):
-    m = load_skill("precip-mjo-filter", "precip_mjo_filter")
+    m = load_skill("tropical-wave-filter", "tropical_wave_filter")
     calls = []
 
     def fake_store():
@@ -30,7 +30,7 @@ def mod(monkeypatch):
 
     def fake_block(da, b, n_days, workers):
         calls.append(b)
-        lats, lons = m._grid()
+        lats, lons = m._grid(m.IMERG_LAT_MAX)
         times = pd.date_range(m._block_start(b), periods=n_days, freq="D")
         doy = times.day_of_year.values[:, None, None]
         rng = np.random.default_rng(b)
@@ -59,7 +59,7 @@ def _forecast(
 
 def _run(mod, tmp_path, inp, out, *extra, source="dynamical"):
     run_skill(
-        mod.precip_mjo_filter,
+        mod.tropical_wave_filter,
         "-i",
         str(inp),
         "--obs-source",
@@ -72,6 +72,8 @@ def _run(mod, tmp_path, inp, out, *extra, source="dynamical"):
         "400",
         "--window-before",
         "10",
+        "--waves",
+        "mjo",
         "-o",
         str(out),
         *extra,
@@ -240,7 +242,7 @@ def _write_archive(mod, tmp_path, years):
     """Yearly archive files (imerg_late_<YYYY>.nc) built from the fake dynamical record."""
     folder = tmp_path / "archive"
     folder.mkdir()
-    obs = mod._read_obs(
+    obs = mod._read_imerg(
         pd.Timestamp(f"{years[0]}-01-01"),
         pd.Timestamp(f"{years[-1]}-12-31"),
         "dynamical",
@@ -326,3 +328,275 @@ def test_bias_correct_rejects_other_models(mod, tmp_path):
     with pytest.raises(SystemExit) as exc:
         _run(mod, tmp_path, inp, tmp_path / "w.zarr", "--bias-correct")
     assert exc.value.code == 2
+
+
+# ---------------------------------------------------------------------------
+# OLR (ERA5 archive)
+# ---------------------------------------------------------------------------
+
+OLR_VAR = "net_long_wave_radiation_flux_top_of_atmosphere"
+OLR_LATS = tuple(np.linspace(-15.0, 15.0, 21))
+
+
+@pytest.fixture(scope="module")
+def olr_mod():
+    return load_skill("tropical-wave-filter", "tropical_wave_filter")
+
+
+@pytest.fixture(scope="module")
+def era5(tmp_path_factory):
+    return write_era5_archive(
+        tmp_path_factory.mktemp("era5"), OLR_LATS, LONS, end="2026-02-28", start_year=2019
+    )
+
+
+def _olr_forecast(tmp_path, init="2026-03-01", n_step=10, lons=LONS, units="W m-2"):
+    ds = make_forecast(n_step=n_step, lats=LATS, lons=lons, name=OLR_VAR, init=init, members=3)
+    ds = ds.assign_coords(step=np.array([np.timedelta64(d, "D") for d in range(n_step)]))
+    rng = np.random.default_rng(1)
+    ds[OLR_VAR].values = -(240 + rng.normal(0, 10, ds[OLR_VAR].shape))  # negative upward
+    ds[OLR_VAR].attrs = {"units": units}
+    return write_zarr(ds, tmp_path / "olr.zarr")
+
+
+def _run_olr(mod, era5, inp, out, *extra):
+    run_skill(
+        mod.tropical_wave_filter,
+        "-i",
+        str(inp),
+        "--obs-source",
+        str(era5),
+        "--clim-years",
+        "2020-2025",
+        "--leadin-days",
+        "400",
+        "--window-before",
+        "10",
+        "-o",
+        str(out),
+        *extra,
+    )
+    return xr.open_zarr(out, consolidated=True)
+
+
+def test_olr_all_waves(olr_mod, era5, tmp_path):
+    result = _run_olr(olr_mod, era5, _olr_forecast(tmp_path), tmp_path / "waves.zarr")
+    assert result.attrs["field"] == "olr"
+    assert result.attrs["era5t_gap_days"] == 0
+    for w in ("low", "mjo", "kelvin", "er", "mrg_td"):
+        assert result[f"olr_{w}"].dims == ("number", "time", "latitude", "longitude")
+        assert result[f"olr_{w}_obs_only"].dims == ("time", "latitude", "longitude")
+        assert result[f"olr_{w}_clim_amp_p90"].dims == ("phase", "longitude")
+        assert result[f"olr_{w}"].attrs["units"] == "W m-2"
+        assert result[f"olr_{w}"].attrs["amplitude_std_a"] > 0
+    assert result["mjo_check_net_eastward_5s5n"].attrs["units"] == "W2 m-4"
+    assert "olr_mjo_westward" in result
+    assert list(result.latitude.values) == sorted(result.latitude.values)
+    anom = result.olr_anomaly.load()
+    # the net flux was sign-flipped to OLR: anomalies are small, not ~ -480 W m-2
+    assert float(abs(anom.isel(time=result.is_forecast.values).mean())) < 20
+
+
+def test_olr_wave_subset_without_check(olr_mod, era5, tmp_path):
+    result = _run_olr(
+        olr_mod, era5, _olr_forecast(tmp_path), tmp_path / "w.zarr", "--waves", "kelvin"
+    )
+    assert "olr_kelvin" in result and "olr_mjo" not in result
+    assert not any(name.startswith("mjo_check") for name in result.data_vars)
+    assert "check_window" not in result.coords
+
+
+def test_olr_lat_max_30(olr_mod, tmp_path):
+    lats = tuple(np.linspace(-30.0, 30.0, 41))
+    folder = write_era5_archive(tmp_path / "era5", lats, LONS, end="2026-02-28", start_year=2023)
+    ds = xr.open_zarr(_olr_forecast(tmp_path), consolidated=True).load()
+    ds = ds.interp(latitude=np.linspace(-31.5, 31.5, 43), kwargs={"fill_value": "extrapolate"})
+    inp = write_zarr(ds, tmp_path / "wide.zarr")
+    result = _run_olr(
+        olr_mod,
+        folder,
+        inp,
+        tmp_path / "w.zarr",
+        "--waves",
+        "kelvin",
+        "--lat-max",
+        "30",
+        "--clim-years",
+        "2023-2026",
+    )
+    assert float(result.latitude.max()) == 30.0
+
+
+def test_precip_lat_max_above_15_rejected(mod, tmp_path):
+    with pytest.raises(SystemExit) as exc:
+        _run(mod, tmp_path, _forecast(tmp_path), tmp_path / "w.zarr", "--lat-max", "20")
+    assert exc.value.code == 2
+
+
+def test_olr_regional_rejected(olr_mod, era5, tmp_path):
+    with pytest.raises(SystemExit) as exc:
+        _run_olr(olr_mod, era5, _olr_forecast(tmp_path, lons=LONS[:60]), tmp_path / "w.zarr")
+    assert exc.value.code == 2
+
+
+def test_olr_accumulated_rejected(olr_mod, era5, tmp_path):
+    with pytest.raises(SystemExit) as exc:
+        _run_olr(olr_mod, era5, _olr_forecast(tmp_path, units="J m-2"), tmp_path / "w.zarr")
+    assert exc.value.code == 2
+
+
+def test_field_mismatch_rejected(olr_mod, era5, tmp_path):
+    with pytest.raises(SystemExit) as exc:
+        _run_olr(olr_mod, era5, _olr_forecast(tmp_path), tmp_path / "w.zarr", "--field", "precip")
+    assert exc.value.code == 2
+
+
+def test_olr_init_far_beyond_archive(olr_mod, era5, tmp_path):
+    with pytest.raises(SystemExit) as exc:
+        _run_olr(olr_mod, era5, _olr_forecast(tmp_path, init="2026-04-01"), tmp_path / "w.zarr")
+    assert exc.value.code == 1
+
+
+def test_olr_era5t_gap_filled(olr_mod, era5, tmp_path, monkeypatch):
+    def fake_gap(field, days, lats, lons):
+        return [(np.full((len(lats), len(lons)), 240.0), 1) for _ in days]
+
+    monkeypatch.setattr(olr_mod, "_gap_forecasts", fake_gap)
+    inp = _olr_forecast(tmp_path, init="2026-03-05")  # ERA5 ends 2026-02-28
+    result = _run_olr(olr_mod, era5, inp, tmp_path / "g.zarr", "--waves", "kelvin")
+    assert result.attrs["era5t_gap_days"] == 4
+
+
+# ---------------------------------------------------------------------------
+# Winds (ERA5 30S-30N wind archive)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def wind_archive(tmp_path_factory):
+    """Synthetic era5_wind_30S30N_<YYYY>.nc files, 2019-01-01..2026-02-28."""
+    folder = tmp_path_factory.mktemp("era5_wind")
+    rng = np.random.default_rng(3)
+    lats = np.linspace(30.0, -30.0, 41)
+    lons = np.asarray(LONS)
+    for year in range(2019, 2027):
+        times = pd.date_range(f"{year}-01-01", min(pd.Timestamp(f"{year}-12-31"), LAST_DAY))
+        season = np.cos(2 * np.pi * times.day_of_year.values / 365.25)[:, None, None]
+        shape = (len(times), len(lats), len(lons))
+        data = {
+            name: (
+                ("time", "latitude", "longitude"),
+                (mean + 2 * season + rng.normal(0, scale, shape)).astype("float32"),
+                {"units": "m s-1"},
+            )
+            for name, mean, scale in (("u850", -3.0, 3.0), ("u200", 5.0, 8.0), ("v850", 0.0, 3.0))
+        }
+        xr.Dataset(data, coords={"time": times, "latitude": lats, "longitude": lons}).to_netcdf(
+            folder / f"era5_wind_30S30N_{year}.nc"
+        )
+    return folder
+
+
+def _wind_forecast(tmp_path, n_step=11, step_hours=24):
+    """ECMWF-like pressure-level winds: 00 UTC instants from step 0, levels 850 and 200."""
+    steps = np.arange(n_step) * np.timedelta64(step_hours, "h")
+    rng = np.random.default_rng(5)
+    shape = (3, n_step, 2, len(LATS), len(LONS))
+    ds = xr.Dataset(
+        {
+            "wind_u": (
+                ("number", "step", "pressure_level", "latitude", "longitude"),
+                rng.normal(0, 4, shape),
+                {"units": "m s-1"},
+            ),
+            "wind_v": (
+                ("number", "step", "pressure_level", "latitude", "longitude"),
+                rng.normal(0, 3, shape),
+                {"units": "m s-1"},
+            ),
+        },
+        coords={
+            "time": np.datetime64("2026-03-01T00:00", "ns"),
+            "step": steps.astype("timedelta64[ns]"),
+            "number": np.arange(3),
+            "pressure_level": [850, 200],
+            "latitude": np.asarray(LATS),
+            "longitude": np.asarray(LONS),
+        },
+    )
+    return write_zarr(ds, tmp_path / "wind.zarr")
+
+
+@pytest.mark.parametrize("field", ["u850", "u200", "v850"])
+def test_wind_fields(olr_mod, wind_archive, tmp_path, capsys, field):
+    result = _run_olr(
+        olr_mod,
+        wind_archive,
+        _wind_forecast(tmp_path),
+        tmp_path / f"{field}.zarr",
+        "--field",
+        field,
+        "--waves",
+        "mjo",
+        "--waves",
+        "kelvin",
+    )
+    assert "instantaneous winds" in capsys.readouterr().err
+    assert result.attrs["field"] == field
+    assert result.attrs["era5t_gap_days"] == 0
+    assert result.attrs["first_forecast_day"] == "2026-03-01"
+    assert int(result.is_forecast.sum()) == 10  # 11 midnights bound 10 days
+    for name in (f"{field}_mjo", f"{field}_kelvin", f"{field}_mjo_westward"):
+        assert result[name].attrs["units"] == "m s-1"
+    assert result["mjo_check_net_eastward"].attrs["units"] == "m2 s-2"
+
+
+def test_wind_needs_field(olr_mod, wind_archive, tmp_path):
+    with pytest.raises(SystemExit) as exc:
+        _run_olr(olr_mod, wind_archive, _wind_forecast(tmp_path), tmp_path / "w.zarr")
+    assert exc.value.code == 2
+
+
+def test_wind_daily_mean_flag(olr_mod, wind_archive, tmp_path):
+    result = _run_olr(
+        olr_mod,
+        wind_archive,
+        _wind_forecast(tmp_path),
+        tmp_path / "w.zarr",
+        "--field",
+        "u850",
+        "--waves",
+        "kelvin",
+        "--wind-daily-mean",
+    )
+    assert int(result.is_forecast.sum()) == 11  # each step taken as a whole day
+
+
+def test_instant_weights(olr_mod):
+    init = pd.Timestamp("2026-03-01")
+    days, w = olr_mod._instant_weights(init, pd.to_timedelta(np.arange(3), unit="D"))
+    assert len(days) == 2
+    np.testing.assert_allclose(w, [[0.5, 0.5, 0], [0, 0.5, 0.5]])
+    days, w = olr_mod._instant_weights(init, pd.to_timedelta(np.arange(9) * 6, unit="h"))
+    np.testing.assert_allclose(w[0, :5], [1 / 8, 1 / 4, 1 / 4, 1 / 4, 1 / 8])
+    np.testing.assert_allclose(w.sum(axis=1), 1.0)
+
+
+@pytest.mark.parametrize(("dropped", "ok"), [(2023, True), (2025, False)])
+def test_wind_archive_gap(olr_mod, wind_archive, tmp_path, dropped, ok):
+    """Years outside --clim-years and the lead-in may be missing; inside the lead-in exits 1."""
+    import shutil
+
+    folder = tmp_path / "gappy"
+    folder.mkdir()
+    for f in wind_archive.glob("era5_wind_30S30N_*.nc"):
+        if f"_{dropped}." not in f.name:
+            shutil.copy(f, folder)
+    args = ("--field", "u850", "--waves", "kelvin", "--clim-years", "2019-2022")
+    if ok:
+        result = _run_olr(olr_mod, folder, _wind_forecast(tmp_path), tmp_path / "w.zarr", *args)
+        assert "u850_kelvin" in result
+    else:
+        with pytest.raises(SystemExit) as exc:
+            _run_olr(olr_mod, folder, _wind_forecast(tmp_path), tmp_path / "w.zarr", *args)
+        assert exc.value.code == 1

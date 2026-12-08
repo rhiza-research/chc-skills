@@ -12,7 +12,7 @@
 #   "zarr",
 # ]
 # ///
-"""Weekly maps of the eastward (MJO) and westward filtered rainfall from precip-mjo-filter."""
+"""Weekly maps of the eastward (MJO) and westward filtered rainfall from tropical-wave-filter."""
 
 from __future__ import annotations
 
@@ -97,7 +97,7 @@ def _net_eastward(mjo, west, lons):
     """Net eastward variance, (mm day-1)^2: cos(lat)-weighted mean square of eastward k 1-9
     (the MJO band minus its zonal mean, so `mjo` must hold every longitude) minus that of the
     westward field, over the 5S-5N rows, the days, any members, and the longitudes `lons`
-    (a boolean mask), as precip-mjo-filter's check computes it."""
+    (a boolean mask), as tropical-wave-filter's check computes it."""
     import numpy as np
 
     near = (np.abs(mjo.latitude) <= NET_LAT + 1e-6).values
@@ -115,7 +115,7 @@ def _net_eastward(mjo, west, lons):
     type=Dataset("any"),
     required=True,
     dest="ds",
-    help="precip-mjo-filter output Zarr.",
+    help="tropical-wave-filter precipitation output Zarr (--field precip).",
 )
 @weather_skill.argument(
     "--member",
@@ -173,7 +173,7 @@ def plot_precip_mjo_maps(
     output,
     **kwargs,
 ):
-    """Draw weekly-mean maps of precip-mjo-filter output: the eastward MJO band above its
+    """Draw weekly-mean maps of tropical-wave-filter output: the eastward MJO band above its
     westward mirror (and optionally the unfiltered anomaly), one column per week, with each
     week's net eastward variance against its IMERG normal. Similar east and west maps mean the
     rain is mostly standing, not an MJO."""
@@ -188,12 +188,14 @@ def plot_precip_mjo_maps(
 
     ds = dequantify_dataset(ds)
     if "precip_mjo" not in ds.data_vars or "first_forecast_day" not in ds.attrs:
-        raise UsageError("input is not precip-mjo-filter output (no precip_mjo variable)")
+        raise UsageError(
+            "input is not tropical-wave-filter precipitation output (no precip_mjo variable; run it with --field precip and the mjo wave)"
+        )
     rows = list(dict.fromkeys(rows or DEFAULT_ROWS))
     if "west" in rows and "precip_mjo_westward" not in ds.data_vars:
         raise UsageError(
             "the input has no precip_mjo_westward (the full westward field); rerun "
-            "precip-mjo-filter with a version that writes it, or pass --rows mjo / --rows raw"
+            "tropical-wave-filter with a version that writes it, or pass --rows mjo / --rows raw"
         )
     if member not in ("mean", "control") and not member.lstrip("-").isdigit():
         raise UsageError(f"--member {member!r}: use mean, control or a member number")
@@ -212,7 +214,7 @@ def plot_precip_mjo_maps(
     if weeks_before > n_obs_weeks:
         raise UsageError(
             f"--weeks-before {weeks_before}: the input holds only {n_obs_weeks} whole observed "
-            "weeks (precip-mjo-filter --window-before sets this)"
+            "weeks (tropical-wave-filter --window-before sets this)"
         )
     if weeks + weeks_before < 1:
         raise UsageError("the forecast is shorter than one week; pass --weeks-before")

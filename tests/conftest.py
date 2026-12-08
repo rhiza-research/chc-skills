@@ -168,7 +168,7 @@ def make_wave_dataset(
     lons=WAVE_LONS,
     seed=0,
 ):
-    """Small Dataset shaped like olr-wave-filter output."""
+    """Small Dataset shaped like tropical-wave-filter output."""
     rng = np.random.default_rng(seed)
     init = np.datetime64(init, "D")
     times = np.arange(init - days_before, init + n_fc).astype("datetime64[ns]")
@@ -259,7 +259,7 @@ def make_rmm_dataset(init="2026-03-01", members=3, obs_days=10, n_fc=21, seed=0)
 
 
 def make_precip_mjo_output(check="full", members=3, before=40, after=20, seed=0):
-    """Small Dataset shaped like precip-mjo-filter output: 15S-15N on the 1.5 degree grid,
+    """Small Dataset shaped like tropical-wave-filter output: 15S-15N on the 1.5 degree grid,
     `before` IMERG days then `after` forecast days, with an eastward k=2, 40-day wave.
 
     check: "full" (the MJO check with net eastward variance and a full-latitude

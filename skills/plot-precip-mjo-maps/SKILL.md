@@ -1,6 +1,6 @@
 ---
 name: plot-precip-mjo-maps
-description: "Render weekly-mean maps of precip-mjo-filter output with the eastward MJO-band rainfall above its westward mirror (and optionally the unfiltered anomaly), one column per observed or forecast week, with each week's net eastward variance against its IMERG normal. Use when a briefing needs weekly MJO rainfall maps, or to see whether a filtered MJO signal is real: similar east and west maps mean rain pulsing in place, not an MJO."
+description: "Render weekly-mean maps of tropical-wave-filter output with the eastward MJO-band rainfall above its westward mirror (and optionally the unfiltered anomaly), one column per observed or forecast week, with each week's net eastward variance against its IMERG normal. Use when a briefing needs weekly MJO rainfall maps, or to see whether a filtered MJO signal is real: similar east and west maps mean rain pulsing in place, not an MJO."
 license: MIT
 compatibility: Requires Python 3.12 and uv. Coastlines come from Natural Earth (cartopy downloads them once); --no-coastlines needs no network.
 allowed-tools: Bash(uv run ${CLAUDE_SKILL_DIR}/scripts/plot_precip_mjo_maps.py *)
@@ -10,7 +10,7 @@ metadata:
 
 # plot-precip-mjo-maps
 
-Draws one PNG from a `precip-mjo-filter` Zarr. Each column is a week and each row a field: the eastward MJO band and its westward mirror, and optionally the unfiltered anomaly.
+Draws one PNG from a `tropical-wave-filter` Zarr. Each column is a week and each row a field: the eastward MJO band and its westward mirror, and optionally the unfiltered anomaly.
 
 ## Usage
 
@@ -21,7 +21,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/plot_precip_mjo_maps.py -i MJO.zarr [--member
 ```
 
 ### Arguments
-- `--input`, `-i` — `precip-mjo-filter` output with `precip_mjo_westward`.
+- `--input`, `-i` — `tropical-wave-filter` output for precipitation (`--field precip`, with the `mjo` wave), holding `precip_mjo_westward`.
   - Outputs from before that field existed draw only `--rows mjo` and `--rows raw`. The `west` row exits 2 for them.
 - `--member` — `mean` (the ensemble mean), `control`, or a member number. Default: `mean`.
 - `--rows` — repeat for several. Default: `mjo` and `west`.
@@ -30,7 +30,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/plot_precip_mjo_maps.py -i MJO.zarr [--member
   - `west`: its westward mirror (k 1-9, 20-100 days).
 - `--weeks` — forecast weeks, starting on the first forecast day. Default: `4`, capped at the forecast's whole weeks.
 - `--weeks-before` — observed IMERG weeks shown before them. Default: `0`.
-  - It can be at most the input's whole observed weeks: `precip-mjo-filter --window-before`, 90 days (12 weeks) by default.
+  - It can be at most the input's whole observed weeks: `tropical-wave-filter --window-before`, 90 days (12 weeks) by default.
   - Observed weeks are where the check means most, because the forecast part depends on the model.
 - `--bbox` — map area `N/W/S/E`. Default: `15/20/-15/80` (East Africa and the western Indian Ocean).
   - The filter's grid ends at 15S-15N.
@@ -50,7 +50,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/plot_precip_mjo_maps.py -i MJO.zarr [--member
   - It turns red when below the normal (31-day running, for the calendar day), or below 0 for an input without the normal.
   - One week over one region is noisy, so look at the run of weeks, not one value.
 - The note under the figure also gives the filter's own check over the map's longitudes for the observed and forecast windows, with the IMERG climate.
-- See `precip-mjo-filter`'s "Is it an MJO?" section for the other checks and how to report the result.
+- See `tropical-wave-filter`'s "Is it an MJO?" section for the other checks and how to report the result.
 
 ### Notes
 - Weeks are 7-day means from the first forecast day, or the same 7-day steps back into the observations.

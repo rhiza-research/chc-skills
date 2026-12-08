@@ -1,4 +1,4 @@
-"""Tests for plot-wave-hovmoller on a small olr-wave-filter-shaped Zarr."""
+"""Tests for plot-wave-hovmoller on a small tropical-wave-filter-shaped Zarr."""
 
 from __future__ import annotations
 

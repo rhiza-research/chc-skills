@@ -11,7 +11,7 @@
 #   "zarr",
 # ]
 # ///
-"""Render local wave phase roses (weekly or daily) from olr-wave-filter output."""
+"""Render local wave phase roses (weekly or daily) from tropical-wave-filter output."""
 
 from __future__ import annotations
 
@@ -172,7 +172,7 @@ def _plot_roses(x, y, times, init, where, wave, n_members, days_per_rose, n_rose
     type=Dataset("any"),
     required=True,
     dest="ds",
-    help="olr-wave-filter output Zarr.",
+    help="tropical-wave-filter OLR output Zarr (--field olr).",
 )
 @weather_skill.argument(
     "--wave", choices=WAVE_NAMES, default="kelvin", help="Wave band (default kelvin)."
@@ -197,7 +197,7 @@ def _plot_roses(x, y, times, init, where, wave, n_members, days_per_rose, n_rose
 )
 @weather_skill.argument("--title", default=None, help="Figure title (default: automatic).")
 def plot_wave_phase(ds, wave, lon, kind, days, label, title, output, **kwargs):
-    """Render local wave phase roses (weekly or daily) from olr-wave-filter output."""
+    """Render local wave phase roses (weekly or daily) from tropical-wave-filter output."""
     import matplotlib
 
     matplotlib.use("Agg")
@@ -207,10 +207,14 @@ def plot_wave_phase(ds, wave, lon, kind, days, label, title, output, **kwargs):
 
     ds = dequantify_dataset(ds)
     if "forecast_reference_time" not in ds.attrs:
-        raise UsageError("input is not olr-wave-filter output (no forecast_reference_time attr)")
+        raise UsageError(
+            "input is not tropical-wave-filter output (no forecast_reference_time attr)"
+        )
     needed = [f"olr_{wave}{s}" for s in ("", "_local_std_a", "_local_std_b")]
     if any(v not in ds.data_vars for v in needed):
-        raise UsageError(f"the input has no olr_{wave}; rerun olr-wave-filter with --waves {wave}")
+        raise UsageError(
+            f"the input has no olr_{wave}; rerun tropical-wave-filter with --waves {wave}"
+        )
     if days < 1:
         raise UsageError("--days must be at least 1")
     init = pd.Timestamp(ds.attrs["forecast_reference_time"])

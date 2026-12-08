@@ -1,4 +1,4 @@
-"""Tests for plot-precip-mjo-maps on a small precip-mjo-filter-shaped Zarr (offline)."""
+"""Tests for plot-precip-mjo-maps on a small tropical-wave-filter-shaped Zarr (offline)."""
 
 from __future__ import annotations
 

@@ -1,6 +1,6 @@
 ---
 name: plot-wave-hovmoller
-description: "Render a time-longitude (Hovmöller) PNG of filtered OLR from olr-wave-filter. Styles: the NCICS-monitor look (MJO, Kelvin, ER and low-frequency contours over the OLR anomaly), wave-amplitude contours, multi-wave contour panels, or ensemble agreement on wave activity. Use when a briefing needs a tropical wave Hovmöller from a fresh forecast, with a region such as Kenya boxed."
+description: "Render a time-longitude (Hovmöller) PNG of filtered OLR from tropical-wave-filter (--field olr). Styles: the NCICS-monitor look (MJO, Kelvin, ER and low-frequency contours over the OLR anomaly), wave-amplitude contours, multi-wave contour panels, or ensemble agreement on wave activity. Use when a briefing needs a tropical wave Hovmöller from a fresh forecast, with a region such as Kenya boxed."
 license: MIT
 compatibility: Requires Python 3.12 and uv.
 allowed-tools: Bash(uv run ${CLAUDE_SKILL_DIR}/scripts/plot_wave_hovmoller.py *)
@@ -10,7 +10,7 @@ metadata:
 
 # plot-wave-hovmoller
 
-Draws one PNG from an `olr-wave-filter` Zarr: ERA5 above the "Begin forecast" line, the forecast below it.
+Draws one PNG from an `tropical-wave-filter` Zarr: ERA5 above the "Begin forecast" line, the forecast below it.
 
 ## Usage
 
@@ -21,7 +21,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/plot_wave_hovmoller.py -i WAVES.zarr [--style
 ```
 
 ### Arguments
-- `--input`, `-i` — `olr-wave-filter` output.
+- `--input`, `-i` — `tropical-wave-filter` output for OLR (`--field olr`). Output from the older `olr-wave-filter` works too.
 - `--style` — default `ncics`.
   - `ncics`: the NCICS monitor look. Brown/green 16 W m-2 shading of the unfiltered anomaly, with one ±16 W m-2 contour per wave (solid = enhanced convection, dashed = suppressed).
   - `amplitude`: the same shading, with contours of the Janiga wave amplitude at ±`--threshold`.

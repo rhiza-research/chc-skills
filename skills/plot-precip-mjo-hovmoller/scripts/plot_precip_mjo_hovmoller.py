@@ -11,7 +11,7 @@
 #   "zarr",
 # ]
 # ///
-"""Unfiltered vs MJO-filtered precipitation Hovmoller from precip-mjo-filter output."""
+"""Unfiltered vs MJO-filtered precipitation Hovmoller from tropical-wave-filter output."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from weather_skills_core import Dataset, UsageError, weather_skill
 # Auto-populated by the version-bump CI workflow. Do not edit manually.
 _SKILL_VERSION = "0.0.1"
 
-LAT = 5.0  # the band precip-mjo-filter's check fields use
+LAT = 5.0  # the band tropical-wave-filter's check fields use
 PANELS = ("raw", "mjo", "tight", "west", "net")
 DEFAULT_PANELS = ("raw", "mjo", "west", "net")
 # Brown (dry) to blue (wet); the first and last colours are the under / over extensions.
@@ -107,7 +107,7 @@ def _check_text(ds, regions):
     type=Dataset("any"),
     required=True,
     dest="ds",
-    help="precip-mjo-filter output Zarr.",
+    help="tropical-wave-filter precipitation output Zarr (--field precip).",
 )
 @weather_skill.argument(
     "--member",
@@ -166,7 +166,7 @@ def plot_precip_mjo_hovmoller(
     **kwargs,
 ):
     """Draw unfiltered and MJO-filtered 5S-5N precipitation side by side (time-longitude), with
-    the westward, tight-band and net-eastward-variance panels from precip-mjo-filter's MJO
+    the westward, tight-band and net-eastward-variance panels from tropical-wave-filter's MJO
     check."""
     import matplotlib
 
@@ -178,8 +178,10 @@ def plot_precip_mjo_hovmoller(
 
     ds = dequantify_dataset(ds)
     if "precip_mjo" not in ds.data_vars or "first_forecast_day" not in ds.attrs:
-        raise UsageError("input is not precip-mjo-filter output (no precip_mjo variable)")
-    # The westward field covers every latitude in newer precip-mjo-filter output; outputs
+        raise UsageError(
+            "input is not tropical-wave-filter precipitation output (no precip_mjo variable; run it with --field precip and the mjo wave)"
+        )
+    # The westward field covers every latitude in newer tropical-wave-filter output; outputs
     # written by the first version of the MJO check hold only its 5S-5N mean.
     west_var = next(
         (v for v in ("precip_mjo_westward", "precip_mjo_westward_5s5n") if v in ds.data_vars),
@@ -197,7 +199,7 @@ def plot_precip_mjo_hovmoller(
     for p in panels:
         if p in need and need[p] not in ds.data_vars:
             raise UsageError(
-                f"--panels {p}: the input has no {need[p]}; rerun precip-mjo-filter (its MJO "
+                f"--panels {p}: the input has no {need[p]}; rerun tropical-wave-filter (its MJO "
                 "check writes it) or leave the panel out"
             )
     if member not in ("mean", "control") and not member.lstrip("-").isdigit():
