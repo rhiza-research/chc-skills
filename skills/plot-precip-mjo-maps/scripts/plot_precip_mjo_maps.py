@@ -23,7 +23,7 @@ from weather_skills_core import Dataset, UsageError, weather_skill
 # Auto-populated by the version-bump CI workflow. Do not edit manually.
 _SKILL_VERSION = "0.0.1"
 
-ROWS = ("raw", "mjo", "west")
+ROWS = ("raw", "mjo", "tight", "west")
 DEFAULT_ROWS = ("mjo", "west")
 # Brown (dry) to blue (wet); the first and last colours are the under / over extensions.
 COLORS = (
@@ -39,6 +39,7 @@ LEFT, RIGHT, TOP, BOTTOM = 1.3, 0.2, 0.95, 1.75
 ROW_LABELS = {
     "raw": "Unfiltered",
     "mjo": "Eastward: MJO band\nk 0-9, 20-100 d",
+    "tight": "Eastward: tight band",
     "west": "Westward mirror\nk 1-9, 20-100 d",
 }
 
@@ -93,6 +94,15 @@ def _in_lons(lon, w, e):
     return (lon >= w) & (lon <= e) if w <= e else (lon >= w) | (lon <= e)
 
 
+def _tight_text(da):
+    """'k 1-5, 30-96 d' from the tight-band field's attrs."""
+    k = da.attrs.get("zonal_wavenumber", "").strip("()").replace(" ", "").split(",")
+    p = da.attrs.get("period_days", "").strip("()").replace(" ", "").split(",")
+    if len(k) == 2 and len(p) == 2:
+        return f"k {k[0]}-{k[1]}, {float(p[0]):g}-{float(p[1]):g} d"
+    return ""
+
+
 def _net_eastward(mjo, west, lons):
     """Net eastward variance, (mm day-1)^2: cos(lat)-weighted mean square of eastward k 1-9
     (the MJO band minus its zonal mean, so `mjo` must hold every longitude) minus that of the
@@ -128,7 +138,9 @@ def _net_eastward(mjo, west, lons):
     choices=ROWS,
     default=None,
     help="Rows to draw, repeat for several: raw (unfiltered weekly anomaly), mjo (the eastward "
-    "MJO band), west (its westward mirror). Default: mjo and west.",
+    "MJO band), tight (the tight band, from tropical-wave-filter --waves mjo_tight), west (the "
+    "MJO band's westward mirror). Default: mjo and west, or tight for an input with only the "
+    "tight band.",
 )
 @weather_skill.argument(
     "--weeks",
@@ -187,11 +199,24 @@ def plot_precip_mjo_maps(
     from weather_skills_core.units import dequantify_dataset
 
     ds = dequantify_dataset(ds)
-    if "precip_mjo" not in ds.data_vars or "first_forecast_day" not in ds.attrs:
+    has = {v for v in ("precip_mjo", "precip_mjo_tight") if v in ds.data_vars}
+    if not has or "first_forecast_day" not in ds.attrs:
         raise UsageError(
-            "input is not tropical-wave-filter precipitation output (no precip_mjo variable; run it with --field precip and the mjo wave)"
+            "input is not tropical-wave-filter precipitation output (no precip_mjo or "
+            "precip_mjo_tight; run it with --field precip and --waves mjo and/or mjo_tight)"
         )
-    rows = list(dict.fromkeys(rows or DEFAULT_ROWS))
+    if rows:
+        rows = list(dict.fromkeys(rows))
+    else:
+        rows = list(DEFAULT_ROWS) if "precip_mjo" in has else ["tight"]
+    for row, var, wave in (
+        ("mjo", "precip_mjo", "mjo"),
+        ("tight", "precip_mjo_tight", "mjo_tight"),
+    ):
+        if row in rows and var not in has:
+            raise UsageError(
+                f"--rows {row} needs {var}; run tropical-wave-filter with --waves {wave}"
+            )
     if "west" in rows and "precip_mjo_westward" not in ds.data_vars:
         raise UsageError(
             "the input has no precip_mjo_westward (the full westward field); rerun "
@@ -220,9 +245,14 @@ def plot_precip_mjo_maps(
         raise UsageError("the forecast is shorter than one week; pass --weeks-before")
     starts = [first + pd.Timedelta(weeks=i) for i in range(-weeks_before, weeks)]
 
-    variables = {"raw": "precip_anomaly", "mjo": "precip_mjo", "west": "precip_mjo_westward"}
+    variables = {
+        "raw": "precip_anomaly",
+        "mjo": "precip_mjo",
+        "tight": "precip_mjo_tight",
+        "west": "precip_mjo_westward",
+    }
     fields = {}
-    for r in set(rows) | {"mjo"} | ({"west"} if "precip_mjo_westward" in ds.data_vars else set()):
+    for r in rows:
         da = _clip(ds[variables[r]], box)
         da = da.sel(time=slice(starts[0], starts[-1] + pd.Timedelta(days=6)))
         fields[r] = (_member(da, member) if "number" in da.dims else da).load()
@@ -233,8 +263,9 @@ def plot_precip_mjo_maps(
 
         proj = ccrs.PlateCarree()
     n_w, n_r = len(starts), len(rows)
-    lon_span = float(fields["mjo"].longitude.max() - fields["mjo"].longitude.min()) + 1.5
-    lat_span = float(fields["mjo"].latitude.max() - fields["mjo"].latitude.min()) + 1.5
+    ref = fields[rows[0]]
+    lon_span = float(ref.longitude.max() - ref.longitude.min()) + 1.5
+    lat_span = float(ref.latitude.max() - ref.latitude.min()) + 1.5
     panel_h = max(0.8, PANEL_W * lat_span / lon_span)
     fig_w = LEFT + n_w * PANEL_W + (n_w - 1) * GAP_W + RIGHT
     fig_h = TOP + n_r * panel_h + (n_r - 1) * GAP_H + BOTTOM
@@ -257,8 +288,14 @@ def plot_precip_mjo_maps(
     climate = None
     if "mjo_check_net_eastward" in ds.data_vars:
         climate = ds["mjo_check_net_eastward"].isel(longitude=box_lons).mean("longitude").values
-    net_fields = None
-    if "west" in fields:
+    net_fields = net_daily = None
+    if "mjo_check_net_eastward_daily_5s5n" in ds.data_vars:
+        # the filter's own daily net eastward variance (tight band against its westward mirror)
+        da = ds["mjo_check_net_eastward_daily_5s5n"].isel(longitude=box_lons)
+        da = da.sel(time=slice(starts[0], starts[-1] + pd.Timedelta(days=6)))
+        net_daily = (da if member == "mean" else _member(da, member)).load()
+    elif "precip_mjo_westward" in ds.data_vars and "precip_mjo" in ds.data_vars:
+        # older output: recompute from the MJO band and its westward mirror (k 1-9, 20-100 d);
         # every longitude of the 5S-5N rows: the zonal mean separates eastward k 0 from k 1-9
         period = slice(starts[0], starts[-1] + pd.Timedelta(days=6))
         near = (np.abs(ds.latitude) <= NET_LAT + 1e-6).values
@@ -315,10 +352,16 @@ def plot_precip_mjo_maps(
                 kind = "observed" if observed else f"week {(start - first).days // 7 + 1}"
                 ax.set_title(f"{kind}: {start:%d %b}-{end:%d %b}", fontsize=9)
             if c == 0:
-                ax.text(-0.04, 0.5, ROW_LABELS[row], transform=ax.transAxes, ha="right",
+                label = ROW_LABELS[row]
+                if row == "tight":
+                    label += "\n" + _tight_text(ds["precip_mjo_tight"])
+                ax.text(-0.04, 0.5, label, transform=ax.transAxes, ha="right",
                         va="center", fontsize=8)  # fmt: skip
-        if net_fields is not None:
-            net = _net_eastward(*(f.sel(time=week) for f in net_fields), box_lons)
+        if net_daily is not None or net_fields is not None:
+            if net_daily is not None:
+                net = float(net_daily.sel(time=week).mean())
+            else:
+                net = _net_eastward(*(f.sel(time=week) for f in net_fields), box_lons)
             label = f"net east {net:+.1f}"
             low = net <= 0
             if normal is not None:
@@ -346,8 +389,13 @@ def plot_precip_mjo_maps(
         fig.colorbar(pc, cax=cax, orientation="horizontal", extend="both", ticks=levels,
                      label=label)  # fmt: skip
     who_net = "mean over members" if member == "mean" else "this member"
+    bands = (
+        ds.attrs.get("tight_band", "the tight band") + " minus its westward mirror"
+        if net_daily is not None
+        else "eastward k 1-9 minus westward k 1-9"
+    )
     note = (
-        "net east: 5S-5N mean square of eastward k 1-9 minus westward k 1-9 over the map's "
+        f"net east: 5S-5N mean square of {bands} over the map's "
         f"longitudes that week, {who_net}, (mm day$^{{-1}}$)$^2$; near 0 = weak or standing, "
         "below 0 = westward"
     )

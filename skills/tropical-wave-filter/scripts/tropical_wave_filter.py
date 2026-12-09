@@ -45,7 +45,8 @@ _SKILL_VERSION = "0.0.1"
 #   days, and any regular global grid is area-averaged onto the 1.5 deg grid.
 # - Output names: <field>_anomaly, <field>_<wave>, <field>_<wave>_obs_only,
 #   <field>_<wave>_local_std_a/b, <field>_<wave>_clim_amp_p90/p99/p90_all, and with the MJO
-#   band <field>_mjo_westward, <field>_mjo_tight_5s5n and mjo_check_*; <field> is olr,
+#   band <field>_mjo_westward, <field>_mjo_tight_5s5n and mjo_check_* (the propagation
+#   check compares the tight band with its westward mirror); <field> is olr,
 #   precip, u850, u200 or v850, in the field's units.
 
 GRID_RES = 1.5
@@ -184,6 +185,16 @@ WAVES = {
     "mrg_td": {"label": "MRG/TD", "k": (-20, 0), "period": (2.5, 10), "highpass": 20},
 }
 MJO = WAVES["mjo"]
+DEFAULT_WAVES = tuple(WAVES)
+WAVE_CHOICES = (*WAVES, "mjo_tight")
+
+
+def _wave_defs(tight):
+    """WAVES plus `mjo_tight`: the tight band (--tight-band) as a wave of its own, written at
+    every latitude like the others."""
+    return {**WAVES, "mjo_tight": {"label": "MJO tight", **tight, "highpass": MJO["highpass"]}}
+
+
 EARTH_RADIUS = 6.371e6  # m
 BETA = 2 * 7.292e-5 / EARTH_RADIUS  # m-1 s-1 at the equator
 GRAVITY = 9.81
@@ -1264,15 +1275,32 @@ def _filter(series, n_valid, keep, bands):
 
 
 def _check_bands(tight):
-    """The bands behind the MJO check besides the MJO band: the tight band, the MJO band's
-    westward mirror, and its k = 0 part. (The MJO band minus its zonal mean is its eastward
-    k 1-9 part.)"""
+    """The bands behind the MJO check besides the MJO band: the tight band and its westward
+    mirror (the propagation check: net eastward variance and propagating share), the MJO
+    band's westward mirror (written for display beside the MJO band), and the MJO band's
+    k = 0 part. The tight band's eastward part is the tight band minus its zonal mean."""
     k1, period, hp = MJO["k"][1], MJO["period"], MJO["highpass"]
+    tk0, tk1 = tight["k"]
     return {
         "tight": {**tight, "highpass": hp},
-        "west": {"k": (-k1, -1), "period": period, "highpass": hp},
+        "west": {"k": (-tk1, -max(tk0, 1)), "period": tight["period"], "highpass": hp},
+        "mjo_west": {"k": (-k1, -1), "period": period, "highpass": hp},
         "k0": {"k": (0, 0), "period": period, "highpass": hp},
     }
+
+
+def _propagation_sq(series, n_valid, keep, check, rows, w):
+    """series (time, ..., lat, lon) -> the 5S-5N mean squares of the tight band's eastward
+    part and of its westward mirror (`_east_west_sq`), filtered on the 5S-5N rows only."""
+    parts = _filter(
+        series[..., rows, :],
+        n_valid,
+        keep,
+        {"east": check["tight"], "west": check["west"]},
+    )
+    import numpy as np
+
+    return _east_west_sq(parts["east"], parts["west"], np.arange(parts["east"].shape[-2]), w)
 
 
 MEAN_CHECK_BANDS = ("mjo", "tight", "k0")  # filtered on the 5S-5N mean
@@ -1288,13 +1316,14 @@ def _amp_rows(lats):
     return rows, w / w.sum()
 
 
-def _east_west_sq(mjo, west, rows, w):
-    """Filtered (..., lat, lon) fields -> the cos(lat)-weighted 5S-5N mean square of eastward
-    k 1-9 (the MJO band minus its zonal mean) and of westward k 1-9, each (..., lon). Squaring
-    before the latitude mean keeps signals north and south of the equator from cancelling."""
+def _east_west_sq(east, west, rows, w):
+    """Filtered (..., lat, lon) fields -> the cos(lat)-weighted 5S-5N mean square of the
+    eastward band less its zonal mean (its k = 0 part) and of the westward band, each
+    (..., lon). Squaring before the latitude mean keeps signals north and south of the
+    equator from cancelling."""
     import numpy as np
 
-    e = mjo[..., rows, :].astype(np.float64)
+    e = east[..., rows, :].astype(np.float64)
     e = e - e.mean(axis=-1, keepdims=True)
     x = west[..., rows, :].astype(np.float64)
     return np.einsum("...yx,y->...x", e * e, w), np.einsum("...yx,y->...x", x * x, w)
@@ -1375,9 +1404,9 @@ def _parse_band(text):
             raise ValueError
     except ValueError as exc:
         raise UsageError(f"--tight-band must be K0-K1/P0-P1, e.g. 1-5/30-96; got {text!r}") from exc
-    if not (0 <= k[0] <= k[1] <= 20 and 2 <= p[0] < p[1] <= MJO["highpass"]):
+    if not (0 <= k[0] <= k[1] <= 20 and k[1] >= 1 and 2 <= p[0] < p[1] <= MJO["highpass"]):
         raise UsageError(
-            "--tight-band needs 0 <= K0 <= K1 <= 20 and 2 <= P0 < P1 <= "
+            "--tight-band needs 0 <= K0 <= K1 <= 20, K1 >= 1 and 2 <= P0 < P1 <= "
             f"{MJO['highpass']} days; got {text!r}"
         )
     return {"k": k, "period": p}
@@ -1405,7 +1434,7 @@ def _phase_of(x, y):
     return (np.round(((180 - theta) % 360) / 45).astype(int) % 8) + 1
 
 
-def _wave_climate(obs, lats, init, n_fc, annual_cycle, clim_years, waves, check, field):
+def _wave_climate(obs, lats, init, n_fc, annual_cycle, clim_years, waves, check, field, defs):
     """From the observed record filtered as one series, per wave: the all-longitude and
     per-longitude std of A (the 5S-5N filtered anomaly) and B (its time derivative), and
     per-phase 90th / 99th percentiles of the local amplitude, over days within
@@ -1420,7 +1449,7 @@ def _wave_climate(obs, lats, init, n_fc, annual_cycle, clim_years, waves, check,
     full = clim.values - annual_cycle(clim.time.values)
     anom = _band_mean(full, lats, 1)
     n = anom.shape[0]
-    bands = {w: WAVES[w] for w in waves}
+    bands = {w: defs[w] for w in waves}
     if check:
         bands.update({"mjo": MJO, "tight": check["tight"], "k0": check["k0"]})
     filtered = _filter(np.concatenate([anom, np.zeros_like(anom)]), n, slice(0, n), bands)
@@ -1458,26 +1487,21 @@ def _wave_climate(obs, lats, init, n_fc, annual_cycle, clim_years, waves, check,
     print(
         f"Wave amplitude scale: {f['obs']} {std_years[0]}-{std_years[1]}, {use.sum()} days near "
         f"day {mid}; std of A: "
-        + ", ".join(f"{WAVES[w]['label']} {v['std_a']:.2f}" for w, v in out.items())
+        + ", ".join(f"{defs[w]['label']} {v['std_a']:.2f}" for w, v in out.items())
         + f" {f['units']}",
         file=sys.stderr,
     )
     if not check:
         return out, None
 
-    # eastward and westward k 1-9 per 5S-5N row, squared, then averaged over latitude
+    # the tight band and its westward mirror per 5S-5N row, squared, then averaged over latitude
     rows, wts = _amp_rows(lats)
     sub = full[:, rows]
     del full
-    parts = _filter(
-        np.concatenate([sub, np.zeros_like(sub)]),
-        n,
-        slice(0, n),
-        {"mjo": MJO, "west": check["west"]},
+    east_sq, west_sq = _propagation_sq(
+        np.concatenate([sub, np.zeros_like(sub)]), n, slice(0, n), check, slice(None), wts
     )
     del sub
-    east_sq, west_sq = _east_west_sq(parts["mjo"], parts["west"], np.arange(len(rows)), wts)
-    del parts
     net = _running_mean(east_sq - west_sq, CHECK_RUN_DAYS)
     doy = np.minimum(times.day_of_year.values, 365) - 1
     normal = np.zeros((365, net.shape[1]))
@@ -1530,9 +1554,10 @@ def _parse_years(text):
 @weather_skill.argument(
     "--waves",
     action="append",
-    choices=("low", "mjo", "kelvin", "er", "mrg_td"),
+    choices=WAVE_CHOICES,
     default=None,
-    help="Wave band to filter; repeat for several (default: all).",
+    help="Wave band to filter; repeat for several (default: low, mjo, kelvin, er, mrg_td). "
+    "mjo_tight is the --tight-band band at every latitude, for maps.",
 )
 @weather_skill.argument(
     "--lat-max",
@@ -1616,8 +1641,9 @@ def tropical_wave_filter(
     import xarray as xr
     from weather_skills_core.units import dequantify_dataset
 
-    waves = list(dict.fromkeys(waves or WAVES))
+    waves = list(dict.fromkeys(waves or DEFAULT_WAVES))
     tight = _parse_band(tight_band)
+    defs = _wave_defs(tight)
     if window_before < 1 or leadin_days < TAPER_DAYS + window_before:
         raise UsageError(
             f"need 1 <= --window-before and --leadin-days >= {TAPER_DAYS} + --window-before "
@@ -1696,9 +1722,9 @@ def tropical_wave_filter(
     del values
 
     check = _check_bands(tight) if "mjo" in waves else None
-    bands = {w: WAVES[w] for w in waves}
+    bands = {w: defs[w] for w in waves}
     if check:
-        bands["mjo_west"] = check["west"]
+        bands["mjo_west"] = check["mjo_west"]
     n_obs, n_valid = leadin_days, leadin_days + n_fc
     keep = slice(n_obs - window_before, n_valid)
     n_out = keep.stop - keep.start
@@ -1721,20 +1747,20 @@ def tropical_wave_filter(
         series[:n_obs] = obs_anom[:, None]
         series[n_obs:n_valid] = fc_anom[start:stop].transpose(1, 0, 2, 3)
         parts = _filter(series, n_valid, wide, bands)
-        del series
         if check:
-            e2, w2 = _east_west_sq(parts["mjo"], parts["mjo_west"], rows, row_w)
+            e2, w2 = _propagation_sq(series, n_valid, wide, check, rows, row_w)
             east_sq[start:stop] = e2.transpose(1, 0, 2)
             west_sq[start:stop] = w2.transpose(1, 0, 2)
+        del series
         for b, x in parts.items():
             filtered[b][start:stop] = x[out_days].transpose(1, 0, 2, 3)
         del parts
     obs_series = np.zeros((SERIES_DAYS, len(lats), len(lons)))
     obs_series[:n_obs] = obs_anom
-    obs_only = _filter(obs_series, n_obs, keep, {w: WAVES[w] for w in waves})
+    obs_only = _filter(obs_series, n_obs, keep, {w: defs[w] for w in waves})
     del obs_series
     climate, check_clim = _wave_climate(
-        obs, lats, first_day, n_fc, annual_cycle, years, waves, check, field
+        obs, lats, first_day, n_fc, annual_cycle, years, waves, check, field, defs
     )
 
     times = pd.date_range(first_day - pd.Timedelta(days=window_before), periods=n_out, freq="D")
@@ -1754,7 +1780,7 @@ def tropical_wave_filter(
         )
     }
     for w in waves:
-        band, label, c = WAVES[w], WAVES[w]["label"], climate[w]
+        band, label, c = defs[w], defs[w]["label"], climate[w]
         data[f"{prefix}_{w}"] = (
             full,
             filtered[w],
@@ -1825,6 +1851,8 @@ def tropical_wave_filter(
     band_text = {
         "tight": f"eastward k {tight['k'][0]}-{tight['k'][1]}, {tight['period'][0]:g}-"
         f"{tight['period'][1]:g} days",
+        "tight_west": f"westward k {max(tight['k'][0], 1)}-{tight['k'][1]}, "
+        f"{tight['period'][0]:g}-{tight['period'][1]:g} days",
         "west": f"westward k 1-{MJO['k'][1]}, {MJO['period'][0]}-{MJO['period'][1]} days",
     }
     if check:
@@ -1862,6 +1890,7 @@ def tropical_wave_filter(
             for r in stats:
                 r[1] = np.nan
         print(_check_summary(stats, lons, check_obs, field), file=sys.stderr)
+        net_daily = (east_sq - west_sq)[:, out_days]
         net_run = _running_mean(east_sq - west_sq, CHECK_RUN_DAYS, axis=1)[:, out_days]
 
         data[f"{prefix}_mjo_tight_5s5n"] = (
@@ -1892,8 +1921,9 @@ def tropical_wave_filter(
             "degrees of longitude. Variances are means over members and days"
         )
         net_text = (
-            f"cos(lat)-weighted {AMP_LAT}S-{AMP_LAT}N mean square of eastward k 1-{MJO['k'][1]} "
-            f"minus that of westward k 1-{MJO['k'][1]}, {MJO['period'][0]}-{MJO['period'][1]} days"
+            f"cos(lat)-weighted {AMP_LAT}S-{AMP_LAT}N mean square of the tight band "
+            f"({band_text['tight']}, less its zonal mean) minus that of its westward mirror "
+            f"({band_text['tight_west']})"
         )
         for name, r, u, long_name in zip(
             (
@@ -1936,6 +1966,14 @@ def tropical_wave_filter(
                 "long_name": f"net eastward variance, {run_note}: {net_text}",
                 "first_centred_day": f"{times[max(0, half_run - (n_wide - n_out))]:%Y-%m-%d}",
                 "last_centred_day": f"{times[n_out - 1 - half_run]:%Y-%m-%d}",
+            },
+        )
+        data["mjo_check_net_eastward_daily_5s5n"] = (
+            ("number", "time", "longitude"),
+            net_daily.astype(np.float32),
+            {
+                "units": f["units_sq"],
+                "long_name": f"net eastward variance, each day (not smoothed): {net_text}",
             },
         )
         doy = np.minimum(times.day_of_year.values, 365) - 1
@@ -1981,6 +2019,10 @@ def tropical_wave_filter(
     }
     if check:
         attrs["tight_band"] = band_text["tight"]
+        attrs["propagation_check"] = (
+            f"net eastward variance and propagating share compare the tight band "
+            f"({band_text['tight']}) with its westward mirror ({band_text['tight_west']})"
+        )
     if field != "precip":
         attrs["era5t_gap_days"] = int((leadin_gap > 0).sum())
     out.attrs.update(attrs)

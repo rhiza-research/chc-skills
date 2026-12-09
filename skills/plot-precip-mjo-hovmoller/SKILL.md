@@ -28,7 +28,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/plot_precip_mjo_hovmoller.py -i MJO.zarr [--m
   - `mjo`: the MJO band (eastward k 0-9, 20-100 days).
   - `tight`: the tight band (by default eastward k 1-5, 30-96 days).
   - `west`: the westward mirror of the MJO band (westward k 1-9, 20-100 days).
-  - `net`: net eastward variance (the filter's `mjo_check_net_eastward_5s5n`, 31-day running) minus its IMERG normal for the calendar day. Red = more eastward than normal, blue = less eastward or more westward, at ±0.5, 1, 2, 4 and 6 (mm day-1)². With `--member mean` it is the mean over members. MJO-band contours at ±1, 2 and 3 mm day-1 (solid wet, dashed dry). Grey marks the days where the running window is one-sided.
+  - `net`: net eastward variance (the filter's `mjo_check_net_eastward_5s5n`, 31-day running: the tight band against its westward mirror in current output, k 1-9 in older output) minus its IMERG normal for the calendar day. Red = more eastward than normal, blue = less eastward or more westward, at ±0.5, 1, 2, 3 and 4 (mm day-1)². With `--member mean` it is the mean over members. MJO-band contours at ±1, 2 and 3 mm day-1 (solid wet, dashed dry). Grey marks the days where the running window is one-sided.
 
   `tight`, `west` and `net` need an input from a `tropical-wave-filter` version that writes them. Asked for explicitly with an older input, they exit 2.
 - `--smooth-days` — running mean on the `raw` panel, in days. Default: `5`. `1` turns it off.

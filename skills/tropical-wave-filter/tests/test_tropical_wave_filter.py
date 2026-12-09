@@ -600,3 +600,32 @@ def test_wind_archive_gap(olr_mod, wind_archive, tmp_path, dropped, ok):
         with pytest.raises(SystemExit) as exc:
             _run_olr(olr_mod, folder, _wind_forecast(tmp_path), tmp_path / "w.zarr", *args)
         assert exc.value.code == 1
+
+
+def test_mjo_tight_wave(mod, tmp_path):
+    result = _run(mod, tmp_path, _forecast(tmp_path), tmp_path / "t.zarr", "--waves", "mjo_tight")
+    tight = result["precip_mjo_tight"]
+    assert tight.dims == ("number", "time", "latitude", "longitude")
+    assert tight.attrs["zonal_wavenumber"] == "(1, 5)"
+    assert result["precip_mjo_tight_clim_amp_p90"].dims == ("phase", "longitude")
+    # the filter is linear: the 5S-5N mean of the full field is the check's 5S-5N field
+    band = tight.isel(latitude=(abs(tight.latitude) <= 5.0).values)
+    mean = band.weighted(np.cos(np.deg2rad(band.latitude))).mean("latitude")
+    np.testing.assert_allclose(mean.values, result["precip_mjo_tight_5s5n"].values, atol=1e-4)
+    assert "tight band" in result["mjo_check_net_eastward"].attrs["long_name"]
+    assert result["mjo_check_net_eastward_daily_5s5n"].dims == ("number", "time", "longitude")
+
+
+def test_mjo_tight_alone_has_no_check(mod, tmp_path):
+    inp = _forecast(tmp_path)
+    out = tmp_path / "t.zarr"
+    run_skill(
+        mod.tropical_wave_filter,
+        "-i", str(inp), "--obs-source", "dynamical", "--obs-cache", str(tmp_path / "cache"),
+        "--clim-years", "2020-2025", "--leadin-days", "400", "--window-before", "10",
+        "--waves", "mjo_tight", "--tight-band", "1-3/40-90", "-o", str(out),
+    )  # fmt: skip
+    result = xr.open_zarr(out, consolidated=True)
+    assert "precip_mjo_tight" in result
+    assert result["precip_mjo_tight"].attrs["period_days"] == "(40.0, 90.0)"
+    assert not any(v.startswith("mjo_check") for v in result.data_vars)

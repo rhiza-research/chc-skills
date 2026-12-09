@@ -16,7 +16,7 @@ Draws one PNG from a `tropical-wave-filter` Zarr. Each column is a week and each
 
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/plot_precip_mjo_maps.py -i MJO.zarr [--member mean|control|N] \
-  [--rows raw|mjo|west ...] [--weeks 4] [--weeks-before 0] [--bbox 15/20/-15/80] \
+  [--rows raw|mjo|tight|west ...] [--weeks 4] [--weeks-before 0] [--bbox 15/20/-15/80] \
   [--highlight-box 5/34/-4.7/42] [--no-coastlines] [--title TEXT] -o OUT.png
 ```
 
@@ -27,6 +27,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/plot_precip_mjo_maps.py -i MJO.zarr [--member
 - `--rows` — repeat for several. Default: `mjo` and `west`.
   - `raw`: the unfiltered weekly-mean anomaly.
   - `mjo`: the eastward MJO band (k 0-9, 20-100 days).
+  - `tight`: the tight band (`precip_mjo_tight`, from `tropical-wave-filter --waves mjo_tight`; default eastward k 1-5, 30-96 days). An input with only the tight band draws this row by default.
   - `west`: its westward mirror (k 1-9, 20-100 days).
 - `--weeks` — forecast weeks, starting on the first forecast day. Default: `4`, capped at the forecast's whole weeks.
 - `--weeks-before` — observed IMERG weeks shown before them. Default: `0`.
@@ -45,7 +46,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/plot_precip_mjo_maps.py -i MJO.zarr [--member
 - **Similar wet and dry areas in both rows at the same time** mean the rain pulses in place. Its eastward half is not an MJO.
 - **Westward bands 5-15° off the equator**, often tilted, are more likely equatorial Rossby waves. They are a real westward-moving signal of their own, not the mirror of the MJO.
 - **The numbers under each column** are that week's net eastward variance over the map's longitudes, in (mm day-1)², with its IMERG normal in brackets.
-  - It is the 5S-5N mean square of eastward k 1-9 minus westward k 1-9, as the filter's check computes it. With `--member mean` it is the mean over members, not the value of the ensemble-mean maps.
+  - It is the filter's own check (`mjo_check_net_eastward_daily_5s5n`): the 5S-5N mean square of the tight band (eastward k 1-5, 30-96 days by default) minus that of its westward mirror, averaged over the week. It is not computed from the two map rows, which show the full MJO band (k 1-9, 20-100 days) and its mirror. Older filter output without that variable falls back to eastward k 1-9 minus westward k 1-9. With `--member mean` it is the mean over members, not the value of the ensemble-mean maps.
   - Near 0 means weak or standing rain; below 0 means westward.
   - It turns red when below the normal (31-day running, for the calendar day), or below 0 for an input without the normal.
   - One week over one region is noisy, so look at the run of weeks, not one value.

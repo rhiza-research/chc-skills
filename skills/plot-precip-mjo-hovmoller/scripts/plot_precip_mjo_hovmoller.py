@@ -39,7 +39,7 @@ NET_COLORS = (
     "#053061", "#2166ac", "#4393c3", "#92c5de", "#d1e5f0", "#f7f7f7",
     "#fddbc7", "#f4a582", "#d6604d", "#b2182b", "#67001f",
 )  # fmt: skip
-NET_LEVELS = (-6, -4, -2, -1, -0.5, 0.5, 1, 2, 4, 6)  # (mm day-1)^2
+NET_LEVELS = (-4, -3, -2, -1, -0.5, 0.5, 1, 2, 3, 4)  # (mm day-1)^2, sized for the tight-band check
 REGIONS = {"Indian Ocean": (60, 90)}
 
 

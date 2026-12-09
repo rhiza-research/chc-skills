@@ -71,3 +71,37 @@ def test_bad_arguments(mod, tmp_path, args):
     with pytest.raises(SystemExit) as exc:
         _run(mod, tmp_path, *args)
     assert exc.value.code == 2
+
+
+def _with_tight(ds):
+    tight = ds["precip_mjo"].copy()
+    tight.attrs.update(zonal_wavenumber="(1, 5)", period_days="(30.0, 96.0)")
+    return ds.assign(precip_mjo_tight=tight)
+
+
+def test_tight_row(mod, tmp_path):
+    ds = _with_tight(make_precip_mjo_output())
+    out = _run(mod, tmp_path, "--rows", "mjo", "--rows", "tight", ds=ds)
+    assert out.stat().st_size > 0
+    assert mod._tight_text(ds["precip_mjo_tight"]) == "k 1-5, 30-96 d"
+
+
+def test_tight_only_input(mod, tmp_path):
+    ds = _with_tight(make_precip_mjo_output()).drop_vars(["precip_mjo", "precip_mjo_westward"])
+    assert _run(mod, tmp_path, ds=ds).stat().st_size > 0  # defaults to the tight row
+    with pytest.raises(SystemExit) as exc:
+        _run(mod, tmp_path, "--rows", "mjo", ds=ds)
+    assert exc.value.code == 2
+
+
+def test_tight_row_needs_field(mod, tmp_path):
+    with pytest.raises(SystemExit) as exc:
+        _run(mod, tmp_path, "--rows", "tight")
+    assert exc.value.code == 2
+
+
+def test_daily_net_from_filter(mod, tmp_path):
+    ds = make_precip_mjo_output()
+    daily = (ds["precip_mjo"].isel(latitude=0, drop=True) * 0 + 3.0).rename("net")
+    ds = ds.assign(mjo_check_net_eastward_daily_5s5n=daily)
+    assert _run(mod, tmp_path, ds=ds).stat().st_size > 0

@@ -39,12 +39,13 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/tropical_wave_filter.py -i FORECAST.zarr [-v 
   - Accumulated units (`J m-2`, `mm`, `kg m-2`, `m`) exit 2: run `deaccumulate` first. A `--field` that disagrees with the units exits 2.
   - Winds need `--field` (their `m s-1` is ambiguous with a precipitation rate); a wind input without it exits 2. The level is picked from a pressure-level dim (`pressure_level`, `level`, `isobaricInhPa`, ...); an input without one is taken to be that level already.
 - `--wind-daily-mean` — the wind steps are already daily means, each covering `[step, next step)`. By default, winds without `step_bounds` are instants (ECMWF's pressure levels are 00 UTC instants), interpolated linearly in time and averaged into UTC days: 00 UTC instants a day apart give each day the mean of its two midnights, so 47 instants give 46 days.
-- `--waves` — `low`, `mjo`, `kelvin`, `er`, `mrg_td`; repeat for several. Default: all five. The MJO check runs when `mjo` is included.
+- `--waves` — `low`, `mjo`, `kelvin`, `er`, `mrg_td`, `mjo_tight`; repeat for several. Default: the first five. The MJO check runs when `mjo` is included.
+  - `mjo_tight` is the `--tight-band` band (default eastward k 1-5, 30-96 days) as a wave of its own: `<field>_mjo_tight` at every latitude, with the same amplitude and phase outputs as the other waves, for latitude-longitude maps of the cleaner MJO signal (`plot-precip-mjo-maps --rows tight`). It drops wavenumber 0 and the 20-30 day periods, so it is smoother and about 20% weaker in amplitude than `<field>_mjo`.
 - `--lat-max` — keep the 1.5° cells with `|lat| <=` this many degrees: at least 5, at most 15 for precip (the IMERG archive's extent) and 30 for OLR and winds. Default: `15`. Cells the forecast does not cover whole are dropped. 5°S–5°N must be covered.
 - `--leadin-days` — observed days padded in front of the forecast. Default: `730`. Must be at least 365 + `--window-before`.
 - `--window-before` — observed days kept in the output before the first forecast day. Default: `90`.
 - `--clim-years` — observed years `START-END` for the annual cycle and the amplitude climate. Default: `2006-2022` for OLR and winds, `2016-2025` for precip. At least 4 years.
-- `--tight-band` — the stricter eastward band of the MJO check, `K0-K1/P0-P1` (zonal wavenumbers / periods in days). Default: `1-5/30-96`, which leaves out wavenumber 0 and the 20-30 day periods. Periods must lie between 2 and 100 days.
+- `--tight-band` — the stricter eastward band of the MJO check, `K0-K1/P0-P1` (zonal wavenumbers / periods in days). Default: `1-5/30-96`, which leaves out wavenumber 0 and the 20-30 day periods. The propagation check (net eastward variance, propagating share) compares this band with its westward mirror. Periods must lie between 2 and 100 days, and K1 must be at least 1.
 - `--bias-correct` — subtract a lead-dependent model bias. **ECMWF IFS forecasts only**: an input whose `weather_skills_source` names another model exits 2.
   - The bias is estimated from the Planette ECMWF reforecast `olr`, `pr`, `u` or `v` field (winds: 00 UTC instants averaged in pairs into days), at the reforecast years (2006-2024) that fall inside the observed period read, near the init's calendar day.
   - The observations are used as a control variate, and the bias is smoothed over leads.
@@ -85,11 +86,12 @@ With `mjo` in `--waves`, also:
 | Variable | Dims | Meaning |
 |---|---|---|
 | `<field>_mjo_tight_5s5n` | number, time, lon | 5S-5N mean anomaly filtered to the tight band (`--tight-band`) |
-| `<field>_mjo_westward` | number, time, lat, lon | anomaly filtered to the westward mirror of the MJO band (westward k 1-9, 20-100 days), every latitude, for maps beside `<field>_mjo` (`plot-precip-mjo-maps`, precipitation only) |
-| `mjo_check_net_eastward` | check_window, lon | net eastward variance, in the field's units squared: the 5S-5N mean square of eastward k 1-9 minus that of westward k 1-9, 20-100 days (below) |
+| `<field>_mjo_westward` | number, time, lat, lon | anomaly filtered to the westward mirror of the MJO band (westward k 1-9, 20-100 days), every latitude, for maps beside `<field>_mjo` (`plot-precip-mjo-maps`, precipitation only). Display only: the propagation check uses the tight band's mirror. |
+| `mjo_check_net_eastward` | check_window, lon | net eastward variance, in the field's units squared: the 5S-5N mean square of the tight band (eastward k 1-5, 30-96 days by default) minus that of its westward mirror (below) |
 | `mjo_check_propagating_share` | check_window, lon | (east − west) / (east + west) of the same variances: −1 all westward, 0 standing, +1 all eastward |
 | `mjo_check_tight_ratio` | check_window, lon | rms amplitude of the tight band over that of the MJO band |
 | `mjo_check_k0_share` | check_window, lon | share of the MJO band's variance at wavenumber 0 (the whole belt wetter or drier together) |
+| `mjo_check_net_eastward_daily_5s5n` | number, time, lon | net eastward variance for each day, per member (not smoothed; `plot-precip-mjo-maps` averages it per week) |
 | `mjo_check_net_eastward_5s5n` | number, time, lon | net eastward variance over a running 31-day window, per member. Attrs `first_centred_day` and `last_centred_day` bound the days with a full window; outside them it is one-sided. |
 | `mjo_check_net_eastward_normal_5s5n` | time, lon | observed normal of the running net eastward variance for each calendar day (`--clim-years` less a year at each end, smoothed over ±7 days) |
 
@@ -101,7 +103,8 @@ With `mjo` in `--waves`, also:
 The `check_window` values are for 5S-5N, smoothed over ±15° of longitude, and the variances are means over members and days. The run prints them for Africa, the Indian Ocean, the Maritime Continent and the West Pacific.
 
 Net eastward variance is the main check:
-- Eastward k 1-9 is `<field>_mjo` minus its zonal mean (the zonal mean is its wavenumber-0 part). Each 5S-5N row is squared before the cos(lat)-weighted mean, so signals north and south of the equator don't cancel.
+- It compares the tight band (`--tight-band`, default eastward k 1-5, 30-96 days) with its westward mirror (westward k 1-5, 30-96 days), not the full MJO band with its mirror. In the observed 5S-5N record the tight band is the cleaner propagation test: its eastward/westward variance ratio is 1.9 for ERA5 OLR (2006-2026), 2.3 for u850 and 2.4 for IMERG rainfall, against 1.6, 1.7 and 1.9 for k 1-9, 20-100 days, where shorter periods and higher wavenumbers add westward, ER-like variance. It keeps about 60% of the MJO band's eastward variance (75% for u850).
+- The eastward part is the tight band minus its zonal mean (its wavenumber-0 part, if K0 is 0). Each 5S-5N row is squared before the cos(lat)-weighted mean, so signals north and south of the equator don't cancel.
 - Strong and moving east gives a large positive value; weak or standing signals give about 0; westward-moving ones give a negative value.
 - Read it against its normal. In the precipitation normal, the MJO's rain shows as a belt from about 50E to 180, strongest over 60-120E. It is near 0 over Africa (Kenya about +0.1 to +0.3 mm2 day-2) and east of the dateline, so a value there is small in absolute terms. MJO convection, and with it OLR, is also mostly confined to the warm pool; the MJO's wind signal circles the globe.
 
@@ -172,7 +175,7 @@ A filtered "MJO" is a hypothesis to check, not evidence. The other bands have th
 **When you report MJO-filtered results, always:**
 1. Say in one or two sentences that the filtered signal may not be an MJO, and why.
 2. Quote the MJO-check line printed for the region asked about, next to its climate value. These suggest it is not mainly an MJO:
-   - net eastward variance well below the climate value, or negative. In precipitation over 60-90E in September-October 2026 it was +2.1 against a normal of +5.4, and over 34-42E (Kenya) −2.2 against +0.1. RMM showed no MJO then; the only MJO RMM saw that autumn, around 9 November, came with +10.4 against +8.9.
+   - net eastward variance well below the climate value, or negative. In precipitation over 60-90E and over Kenya in September-October 2026 it was well below normal, and RMM showed no MJO then; the only MJO RMM saw that autumn, around 9 November, came with net eastward variance above normal.
    - tight/MJO amplitude well below the climate value: the power is at wavenumber 0 or at 20-30 days.
    - a k=0 share well above the climate value.
 3. Offer the checks below, and run them only if the user asks.
