@@ -99,3 +99,45 @@ def test_daily_input_is_refused(mod, tmp_path):
     with pytest.raises(SystemExit) as exc:
         _run(mod, tmp_path, ds)
     assert exc.value.code == 2
+
+
+def test_gamma_fit_matches_scipy_mle(mod):
+    from scipy.stats import gamma
+
+    rng = np.random.default_rng(3)
+    ref = rng.gamma(2.3, 40.0, size=(30, 4))
+    alpha, beta, q, n = mod.gamma_fit(ref)
+    for j in range(4):
+        a, _loc, b = gamma.fit(ref[:, j], floc=0)
+        assert alpha[j] == pytest.approx(a, rel=1e-4)
+        assert beta[j] == pytest.approx(b, rel=1e-4)
+    assert np.all(q == 0) and np.all(n == 30)
+
+
+def test_gamma_index_mixes_in_zeros(mod):
+    rng = np.random.default_rng(4)
+    values = rng.gamma(1.5, 10.0, size=(40, 1))
+    values[:10] = 0.0  # a quarter of the years are dry
+    z, _n = mod.gamma_index(values, np.ones(40, bool))
+    # A zero sits at H(0) = q = 0.25.
+    assert z[0, 0] == pytest.approx(norm.ppf(0.25), abs=1e-5)
+    assert np.all(z[10:, 0] > norm.ppf(0.25))
+
+
+def test_gamma_refuses_negative_values(mod, tmp_path):
+    from weather_skills_core import UsageError
+
+    with pytest.raises(UsageError, match="empirical"):
+        mod.gamma_index(np.array([[1.0], [-2.0], [3.0], [4.0]]), np.ones(4, bool))
+
+
+def test_gamma_option_end_to_end(mod, tmp_path):
+    rng = np.random.default_rng(5)
+    values = rng.gamma(2.0, 30.0, size=30 * 12)
+    out = _run(mod, tmp_path, _monthly(values), "--distribution", "gamma")
+    spi = out["precip_spi"]
+    assert spi.attrs["distribution"] == "gamma"
+    assert "gamma" in out.attrs["standardized_index_method"]
+    # A gamma SPI is not bounded by the sample size like the empirical one.
+    assert float(abs(spi).max()) > 1.5
+    assert abs(float(spi.mean())) < 0.2

@@ -10,7 +10,7 @@
 #   "zarr",
 # ]
 # ///
-"""Compute a non-parametric standardized index (SPI, SPEI) from a monthly weather-skills Zarr."""
+"""Compute a standardized index (SPI, SPEI) from a monthly weather-skills Zarr."""
 
 from __future__ import annotations
 
@@ -29,8 +29,13 @@ _SKILL_VERSION = "0.0.1"
 #      the value's rank (ties averaged). A value from outside the reference years is ranked
 #      as if added to them.
 #   3. The index is the standard normal quantile of p.
-# No distribution is fitted, so the index has the same meaning for rainfall, P - ETo,
+# By default no distribution is fitted, so the index has the same meaning for rainfall, P - ETo,
 # temperature or soil moisture.
+#
+# --distribution gamma is the classic SPI (McKee et al. 1993), as in the CHC Early
+# Estimates: per calendar month and cell, a two-parameter gamma fitted by maximum
+# likelihood to the reference years' positive values (location 0), mixed with the share
+# of zeros q: H(x) = q + (1 - q) G(x). The index is the standard normal quantile of H(x).
 
 GRINGORTEN_A = 0.44
 
@@ -102,6 +107,63 @@ def gringorten_index(values, ref_mask):
     return out, n_ref
 
 
+# Probabilities are clipped to this distance from 0 and 1 (|index| <= 4.75).
+P_CLIP = 1e-6
+
+
+def gamma_fit(ref):
+    """Maximum-likelihood gamma shape and scale along axis 0, plus the share of zeros.
+
+    ``ref`` holds the reference values (NaN = missing). Returns ``(alpha, beta, q, n)``
+    with NaN where fewer than 3 positive values differ.
+    """
+    import numpy as np
+    from scipy.special import digamma, polygamma
+
+    finite = np.isfinite(ref)
+    n = finite.sum(axis=0)
+    pos = finite & (ref > 0)
+    n_pos = pos.sum(axis=0)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        q = np.where(n > 0, (finite & (ref == 0)).sum(axis=0) / n, np.nan)
+        safe = np.where(pos, ref, 1.0)
+        mean = np.where(pos, ref, 0.0).sum(axis=0) / n_pos
+        a_stat = np.log(mean) - np.where(pos, np.log(safe), 0.0).sum(axis=0) / n_pos
+        ok = (n_pos >= 3) & (a_stat > 1e-12)
+        a_stat = np.where(ok, a_stat, 1.0)
+        # Thom (1958) estimate, then Newton steps on ln(a) - digamma(a) = A.
+        alpha = (1 + np.sqrt(1 + 4 * a_stat / 3)) / (4 * a_stat)
+        for _ in range(8):
+            f = np.log(alpha) - digamma(alpha) - a_stat
+            alpha = np.maximum(alpha - f / (1 / alpha - polygamma(1, alpha)), 1e-6)
+        alpha = np.where(ok, alpha, np.nan)
+        beta = mean / alpha
+    return alpha, beta, q, n
+
+
+def gamma_index(values, ref_mask):
+    """Gamma SPI along axis 0 of ``values`` (one calendar month, years first).
+
+    Fitted on the reference years only. NaN stays NaN. Negative values exit 2.
+    """
+    import numpy as np
+    from scipy.special import gammainc, ndtri
+
+    ref = values[ref_mask]
+    if np.nanmin(np.where(np.isfinite(ref), ref, np.inf), initial=np.inf) < 0:
+        raise UsageError(
+            "--distribution gamma needs values >= 0 (rainfall); use --distribution "
+            "empirical for SPEI or anomalies."
+        )
+    alpha, beta, q, n_ref = gamma_fit(ref)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        g = gammainc(alpha, np.maximum(values, 0) / beta)
+        p = q + (1 - q) * g
+        z = ndtri(np.clip(p, P_CLIP, 1 - P_CLIP)).astype("float32")
+    z[~np.isfinite(values) | ~np.isfinite(np.broadcast_to(alpha, values.shape))] = np.nan
+    return z, n_ref
+
+
 def _variables(ds, variable) -> list[str]:
     if isinstance(variable, str):
         variable = [variable]
@@ -143,10 +205,18 @@ def _variables(ds, variable) -> list[str]:
     help="Fewest reference values per month and cell; fewer gives NaN. Default: 20.",
 )
 @weather_skill.argument(
+    "--distribution",
+    choices=["empirical", "gamma"],
+    default="empirical",
+    help="empirical: Gringorten ranks, no fit (default). gamma: fitted gamma SPI (McKee).",
+)
+@weather_skill.argument(
     "--name", default="spi", help="Suffix of the output variables (VAR_NAME). Default: spi."
 )
-def standardized_index(ds, output, variable, window, reference, min_years, name, **kwargs):
-    """Compute a non-parametric standardized index (SPI, SPEI) from a monthly weather-skills Zarr."""
+def standardized_index(
+    ds, output, variable, window, reference, min_years, name, distribution="empirical", **kwargs
+):
+    """Compute a standardized index (SPI, SPEI) from a monthly weather-skills Zarr."""
     import numpy as np
     import pandas as pd
     import xarray as xr
@@ -176,6 +246,11 @@ def standardized_index(ds, output, variable, window, reference, min_years, name,
             f"({times.year.min()}-{times.year.max()})."
         )
 
+    method = (
+        "gamma distribution fitted by maximum likelihood, per month"
+        if distribution == "gamma"
+        else "non-parametric, Gringorten plotting positions, per month"
+    )
     out = xr.Dataset(coords=ds.coords)
     thin = 0
     for var in names:
@@ -186,7 +261,8 @@ def standardized_index(ds, output, variable, window, reference, min_years, name,
             idx = np.nonzero(times.month == month)[0]
             if idx.size == 0:
                 continue
-            z, n_ref = gringorten_index(values[idx], in_ref[idx])
+            index = gamma_index if distribution == "gamma" else gringorten_index
+            z, n_ref = index(values[idx], in_ref[idx])
             few = n_ref < min_years
             thin = max(thin, int(np.sum(few)))
             z[:, few] = np.nan
@@ -196,7 +272,8 @@ def standardized_index(ds, output, variable, window, reference, min_years, name,
             dims=da.dims,
             coords=da.coords,
             attrs={
-                "long_name": f"standardized {var} (non-parametric, Gringorten plotting positions)",
+                "long_name": f"standardized {var} ({method.removesuffix(', per month')})",
+                "distribution": distribution,
                 "units": "1",
                 "standardized_variable": var,
                 "accumulation_months": window,
@@ -230,12 +307,12 @@ def standardized_index(ds, output, variable, window, reference, min_years, name,
         standard_name="time", long_name="first day of the window's last month", bounds="time_bounds"
     )
     out.attrs.update(
-        standardized_index_method="non-parametric, Gringorten plotting positions, per month",
+        standardized_index_method=method,
         standardized_index_window_months=window,
         standardized_index_reference=f"{ref_years[0]}-{ref_years[1]}",
     )
     print(
-        f"standardized {', '.join(names)}: {window}-month window, reference "
+        f"standardized {', '.join(names)} ({distribution}): {window}-month window, reference "
         f"{ref_years[0]}-{ref_years[1]}, {out.sizes['time']} month(s)",
         file=sys.stderr,
     )

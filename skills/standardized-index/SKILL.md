@@ -1,6 +1,6 @@
 ---
 name: standardized-index
-description: "Compute a non-parametric standardized index such as SPI or SPEI from a monthly weather-skills Zarr: accumulate over N months, rank each value against the same calendar month in a reference period with Gringorten plotting positions, and convert to a standard normal score. No distribution is fitted, so it works for rainfall, P − ETo, temperature or soil moisture. Use for drought monitoring (SPI-3, SPEI-6), seasonal anomaly maps on one scale, or inputs to ENSO composites."
+description: "Compute a standardized index such as SPI or SPEI from a monthly weather-skills Zarr: accumulate over N months, then compare each value with the same calendar month in a reference period, either by rank (Gringorten plotting positions, no fitted distribution, works for P − ETo, temperature or soil moisture) or with a fitted gamma distribution (the classic McKee SPI, as in the CHC Early Estimates), and convert to a standard normal score. Use for drought monitoring (SPI-3, SPEI-6), seasonal anomaly maps on one scale, or inputs to ENSO composites."
 license: MIT
 compatibility: Requires Python 3.12 and uv. Works on Zarrs from other skills; no network.
 allowed-tools: Bash(uv run ${CLAUDE_SKILL_DIR}/scripts/standardize.py *)
@@ -15,7 +15,7 @@ Writes `VAR_spi` (or `VAR_<name>`) for each variable: the standard normal score 
 ## Usage
 
 ```bash
-uv run ${CLAUDE_SKILL_DIR}/scripts/standardize.py -i MONTHLY.zarr -o OUT.zarr [-v VAR] [--window N] [--reference YYYY-YYYY] [--min-years N] [--name spi]
+uv run ${CLAUDE_SKILL_DIR}/scripts/standardize.py -i MONTHLY.zarr -o OUT.zarr [-v VAR] [--window N] [--reference YYYY-YYYY] [--min-years N] [--distribution empirical|gamma] [--name spi]
 ```
 
 ### Arguments
@@ -24,20 +24,22 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/standardize.py -i MONTHLY.zarr -o OUT.zarr [-
 - `--window` — accumulation in months, ending on each month: `3` gives SPI-3, and its February value covers DJF. Default: 1.
 - `--reference` — reference years `YYYY-YYYY` (e.g. `1991-2020`). Default: every year in the input.
 - `--min-years` — fewest reference values per calendar month and cell; fewer gives NaN. Default: 20.
+- `--distribution` — `empirical`: rank among the reference values with Gringorten plotting positions, no fit. `gamma`: fit a gamma distribution to the reference values by maximum likelihood (zeros mixed in by their share) and read the probability from it; values must be ≥ 0. Default: `empirical`.
 - `--name` — output suffix: `spi`, `spei`, `ssi`… Default: `spi`.
 - `--output`, `-o` — output Zarr.
 
 ### Output
-- `VAR_<name>` on the input dims, `units: "1"`, attrs `accumulation_months`, `reference_period`, `standardized_variable`.
+- `VAR_<name>` on the input dims, `units: "1"`, attrs `accumulation_months`, `reference_period`, `standardized_variable`, `distribution`.
 - `time` = each window's last month (month start); CF `time_bounds` span the whole window. Months before the first full window are dropped; with `--window 1` only the input's own months are written.
-- Negative is drier (or colder) than usual. With n reference years the index is bounded: ±2.08 for 30 years, ±2.35 for 60 (±1.91 for 20). Common classes: −1 to −1.5 moderate, −1.5 to −2 severe, ≤ −2 extreme drought; with 30 years only the record value reaches −2.
+- Negative is drier (or colder) than usual. With `empirical` and n reference years the index is bounded: ±2.08 for 30 years, ±2.35 for 60 (±1.91 for 20). Common classes: −1 to −1.5 moderate, −1.5 to −2 severe, ≤ −2 extreme drought; with 30 years only the record value reaches −2.
 
 ### Notes
 - Daily or dekadal data exits 2: run `aggregate-temporal --period monthly` first (CHIRPS daily rates → monthly mean rates; rates and totals rank the same).
 - A missing month is NaN and makes every window containing it NaN.
 - SPEI: subtract monthly reference ET from rainfall in the same units with `difference`, then run this with `--name spei`.
 - Compare indices built on the same reference period: the bounds above depend on its length.
-- Unlike `standardize-anomaly` (a z-score, (x − mean) / std), this ranks values, so skewed rainfall and dry-season zeros are handled without a fitted distribution. Ties, such as many zero-rain months, share their average rank.
+- Unlike `standardize-anomaly` (a z-score, (x − mean) / std), both methods handle skewed rainfall. `empirical` gives ties, such as many zero-rain months, their average rank. `gamma` puts a zero at the share of zero years and can go beyond the empirical bounds (clipped at ±4.75); fewer than 3 distinct positive reference values give NaN.
+- `gamma` is for rainfall; it exits 2 on negative values (SPEI, anomalies).
 
 ### Example
 ```bash
@@ -48,3 +50,5 @@ Writes SPI-3 for every month of the CHIRPS record over southern Africa against 1
 ## Details
 
 Following Farahmand & AghaKouchak (2015), as used by Magadzire et al. (2026): for each calendar month and cell, a value's empirical probability is p = (i − 0.44) / (n + 0.12), with i its rank among the n reference values (ties averaged). A value from a year outside the reference period is ranked as if added to the reference sample (n + 1 values). The index is Φ⁻¹(p).
+
+With `--distribution gamma` (McKee et al. 1993): a gamma shape and scale are fitted by maximum likelihood (location 0) to the positive reference values for each calendar month and cell, starting from Thom's estimate. With q the share of zero reference values, H(x) = q + (1 − q)·G(x), and the index is Φ⁻¹(H(x)). This reproduces the SPI of the CHC Early Estimates to within 0.002 on average when given the same window totals and the 1996–2025 reference.
