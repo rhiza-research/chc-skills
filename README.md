@@ -5,8 +5,9 @@ Indian Ocean Dipole (IOD) analysis, analog years, BoM IOD/ENSO observation
 graphs, CPC MJO forecast diagrams, NCICS MJO / equatorial-wave maps and
 Hovmöllers, OLR equatorial-wave filtering and the RMM MJO index computed from
 a forecast (with Hovmöller, phase-rose and phase-diagram plots), Africa ITF
-position figures, the DWD ICON-EPS ensemble regridded from its triangular grid, and a weighted
-multi-model grand ensemble. Built on
+position figures, the DWD ICON-EPS ensemble regridded from its triangular grid, a weighted
+multi-model grand ensemble, and CHIRTS-ERA5 observed temperature and heat with the matching
+CHIRTS-GEFS Tmax forecast. Built on
 [`weather-skills-core`](https://github.com/weather-skills/weather-skills-core)
 (`>=0.1.1` from PyPI).
 
@@ -31,6 +32,8 @@ multi-model grand ensemble. Built on
 | [`ensemble-blend`](skills/ensemble-blend/) | Pool two or more model ensembles into one grand ensemble with a weight per model (optionally per week): an equal-weight ensemble whose members repeat in proportion to `w_k / N_k`, or every member once with a `member_weight` coord. For multi-model exceedance probabilities, quantiles and spread |
 | [`icon-eps-fetch`](skills/icon-eps-fetch/) | Fetch a DWD ICON-EPS global run (40 members, to 7.5 days: precip, 2 m temperature/dewpoint/humidity, 10 m winds and gusts, cloud cover, surface pressure), regridded from ICON's triangular grid to a regular lat/lon grid. No credentials; past 00 UTC runs over Africa come from the `gs://africa-forecasting-data` archive, the newest from DWD (which keeps only ~24 h) |
 | [`ecmwf-04deg-fetch`](skills/ecmwf-04deg-fetch/) | Fetch one CHC-standardized ECMWF 0.4° daily precip ensemble (101 members, 46 lead days) from the private `gs://sheerwater-datalake/ecmwf-0_4/forecast/` archive, reading only the `--bbox` chunks (zarr, concurrently). Needs Google Cloud credentials; licensed data, keep it private |
+| [`chirts-era5-fetch`](skills/chirts-era5-fetch/) | Fetch CHC CHIRTS-ERA5 land temperature and heat (0.05°, 1980 to ~6 days ago): daily Tmax, Tmin, heat index, WBGT and VPD as daily, pentad or monthly values for one or more date windows over a box. Reads only the box from the Tmax/Tmin NetCDFs; falls back to the GeoTIFFs when a NetCDF is broken or behind |
+| [`chirts-gefs-fetch`](skills/chirts-gefs-fetch/) | Fetch one CHC CHIRTS-GEFS Tmax forecast (0.05°, issued daily): 16 daily leads, 5/10/15-day means, or a pentad (leads 0-2) or dekad, with anomaly and z-score, reading only the `--bbox` chunks |
 | [`resolve-chc-region`](skills/resolve-chc-region/) | Bbox and boundary polygon for the Tana River basin, Kenya's KNSDI national outline (plus county lines), the Kenya OND briefing box, and East Africa clipped at 15°S, in the same shape as `resolve-region` |
 | [`chc-plot-theme`](skills/chc-plot-theme/) | KMSA and classic CHC plot themes (`--theme kmsa` or `chc`, JSON to save for `plot --theme-file`) and CHC/KMSA rainfall colormaps (`chc_precip_<window>`, `chc_precip_anom_<window>`, `kmsa`; `--for ZARR` picks the window), printed as JSON for a trace's `meta.palette`, plus the KMSA-style Kenya map recipe |
 | [`gcs-folder`](skills/gcs-folder/) | List the folder structure of a Google Cloud Storage path (`list.py`, tree or JSON), download files, folders or Zarr stores from it (`download.py`; no credentials for public buckets), and upload files, folders or Zarr stores to one (`upload.py`; needs credentials, never overwrites without `--overwrite`, never deletes) |
@@ -84,6 +87,14 @@ uv run skills/africa-itf/scripts/fetch.py -o /tmp/itf_africa.png
 
 # Newest ICON-EPS 00 UTC run: daily precip rates for the coming week over Kenya
 uv run skills/icon-eps-fetch/scripts/fetch.py --bbox 5.5/33.5/-5/42.5 -o /tmp/icon_kenya.zarr
+
+# CHIRTS-ERA5 monthly Tmax for two El Niño summers over the southern Africa core domain
+uv run skills/chirts-era5-fetch/scripts/fetch.py --product monthly --start-time 2015-12-01 --end-time 2016-02-29 \
+  --start-time 2023-12-01 --end-time 2024-02-29 --bbox -15/26.5/-27/36 -o /tmp/chirts_djf.zarr
+
+# Latest CHIRTS-GEFS 16-day Tmax forecast and anomaly over the same box
+INIT=$(uv run skills/chirts-gefs-fetch/scripts/fetch.py --probe-latest)
+uv run skills/chirts-gefs-fetch/scripts/fetch.py --date "$INIT" --bbox -15/26.5/-27/36 -v tmax -v tmax_anomaly -o /tmp/chirts_gefs.zarr
 
 # Tana River basin bbox + polygon (for clip-region --geojson / plot masks)
 uv run skills/resolve-chc-region/scripts/resolve.py "Tana River basin" --geojson /tmp/tana.json
