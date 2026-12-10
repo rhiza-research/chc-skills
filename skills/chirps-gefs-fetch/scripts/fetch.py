@@ -501,8 +501,8 @@ def _variables(variable) -> list[str]:
 @weather_skill.argument(
     "--protocol",
     choices=list(PROTOCOLS),
-    default="ftp",
-    help="ftp downloads whole files; https reads only the bbox rows. Default: ftp.",
+    default="https",
+    help="https reads only the bbox rows (default); ftp downloads whole files.",
 )
 @weather_skill.argument(
     "--workers", type=int, default=DEFAULT_WORKERS, help="Concurrent downloads. Default: 4."
