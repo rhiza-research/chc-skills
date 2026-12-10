@@ -40,7 +40,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py [--product P] --probe-latest [VARIAB
 - Trailing periods with no data yet are dropped, with a message.
 - Tmax and Tmin are read from yearly NetCDF files, reading only the box. Heat index, WBGT and VPD exist only as GeoTIFFs: each step reads full-width rows (about 4 MB per day for southern Africa), so a long daily request of them is slow. Use `--product monthly` or `pentad` for long records.
 - For counts of hot days or heatwave days, fetch daily `tmax`.
-- The server answers HTTP 429 when hit hard; the skill waits and retries. Keep `--workers` low.
+- The server answers HTTP 429 when hit hard, sometimes for 20 minutes or more; the skill waits and retries once, then stops with an error. Run again later, and keep `--workers` low.
 
 ### Example
 ```bash

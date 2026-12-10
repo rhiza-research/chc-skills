@@ -344,6 +344,7 @@ def read_nc_var(var: str, product: str, wanted: list[Period], box: Box):
     out: dict = {}
     unreadable: list[Period] = []
     for rel, ps in by_file.items():
+        busy = False  # refused with HTTP 429 on any attempt
         for attempt in range(1, _ATTEMPTS + 1):
             try:
                 got, absent = _read_nc_file(rel, ps, box)
@@ -363,9 +364,12 @@ def read_nc_var(var: str, product: str, wanted: list[Period], box: Box):
             except (DataError, UsageError):
                 raise
             except Exception as exc:  # noqa: BLE001 - truncated HDF5, HTTP 429, dropped connection
-                busy = "429" in str(exc)
+                why = str(exc) or type(exc).__name__
+                busy = busy or "429" in why
+                # The GeoTIFFs are for broken files: when the server is refusing requests,
+                # reading them instead would cost far more requests, so stop.
                 if attempt == _ATTEMPTS and not busy:
-                    print(f"  cannot read {rel} ({exc}); using its GeoTIFFs", file=sys.stderr)
+                    print(f"  cannot read {rel} ({why}); using its GeoTIFFs", file=sys.stderr)
                     unreadable.extend(ps)
                     break
                 if attempt == _ATTEMPTS:
@@ -374,7 +378,7 @@ def read_nc_var(var: str, product: str, wanted: list[Period], box: Box):
                         "wait a few minutes and run again with fewer --workers."
                     ) from None
                 wait = _RETRY_WAIT_S * (3 if busy else 1)
-                print(f"  retrying {rel} in {wait}s: {exc}", file=sys.stderr)
+                print(f"  retrying {rel} in {wait}s: {why}", file=sys.stderr)
                 time.sleep(wait)
     return out, unreadable
 
