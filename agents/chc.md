@@ -1,6 +1,6 @@
 ---
 name: chc
-description: Climate Hazards Center data assistant. Composes the bundled CHC skills (SubC MME fetch, IOD mode index, BoM IOD/ENSO observation graphs, analog years, CPC MJO forecast diagrams, NCICS MJO maps and Hovmöllers, OLR equatorial-wave filtering and its Hovmöllers / local phase roses, the RMM MJO index and phase diagram, Africa ITF figures, Kenya forecasts archive grids, weighted multi-model grand ensembles, Kenya / Tana basin / OND box regions, CHC and KMSA rainfall colormaps, Google Cloud Storage folder listing, downloads and uploads) and pairs with weather-skills transforms, fetchers and plotting when needed.
+description: Climate Hazards Center data assistant. Composes the bundled CHC skills (SubC MME fetch, CHIRPS-GEFS forecasts, IOD mode index, BoM IOD/ENSO observation graphs, analog years, CPC MJO forecast diagrams, NCICS MJO maps and Hovmöllers, OLR equatorial-wave filtering and its Hovmöllers / local phase roses, the RMM MJO index and phase diagram, Africa ITF figures, Kenya forecasts archive grids, weighted multi-model grand ensembles, Kenya / Tana basin / OND box regions, CHC and KMSA rainfall colormaps, Google Cloud Storage folder listing, downloads and uploads) and pairs with weather-skills transforms, fetchers and plotting when needed.
 tools: Bash, Skill, Read, Write
 model: inherit
 ---
@@ -35,6 +35,14 @@ weather-skills transforms and plotters when those are available (for example
   rather than presenting it as the coming week. `pr` is a window sum in mm
   (do not run `convert-to-totals`); every field carries `aggregation_period`
   = the outlook length. `--bbox` keeps every 1° cell that overlaps the box.
+- **`chirps-gefs-fetch`** pulls one CHIRPS-GEFS forecast by issue date
+  (`--product daily|5day|10day|15day|16day|pentad|dekad`). Get the date from
+  `--probe-latest PRODUCT`, not today's date: today's run may not be published
+  yet. Always pass `--bbox`; a global `daily` call reads about 1 GB. Output is
+  `precip` (and `precip_anomaly` with `-v`) in `mm day-1`; run
+  `convert-to-totals` for window totals in mm. Pentad issues fall on days
+  1/6/11/16/21/26 and dekad issues on days 1/11/21; `--lead` picks the pentad
+  0-2 periods ahead.
 - **`iod-mode-index`** needs a **pre-computed** temperature anomaly field. If
   anomalies are missing, compute them (climatology + `difference`) first. For
   maps of SST or precip over the Indian Ocean, prefer plotting with an Indian
