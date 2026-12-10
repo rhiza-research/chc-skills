@@ -20,7 +20,7 @@ from weather_skills_core.cf import stamp_cf_coords, udunits_error
 from weather_skills_core.standard_utils import polygon_from_geojson
 
 # Auto-populated by the version-bump CI workflow. Do not edit manually.
-_SKILL_VERSION = "0.0.1"
+_SKILL_VERSION = "0.0.2"
 
 # Source-to-output transform:
 # - band 1 float32 cropland fraction of each 15" cell (0-1; the source names it a "percentage
