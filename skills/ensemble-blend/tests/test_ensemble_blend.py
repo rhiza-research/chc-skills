@@ -70,11 +70,19 @@ def test_copies_repeat_members_by_weight(mod, tmp_path):
     assert set(out["source_model"].dims) == {"step", "number"}
 
 
-def test_copies_default_size_is_exact_when_possible(mod, tmp_path):
+def test_copies_default_size_is_smallest_within_max_error(mod, tmp_path):
     out = _run(mod, tmp_path, "--weight", "a=0.6", "--weight", "b=0.4")
-    # Every member needs 7 slots; 20 is the first size where the copies divide evenly.
-    assert out.sizes["number"] == 20
-    assert out.attrs["ensemble_blend_max_probability_error"] == 0
+    # 14 slots: every A member twice and every B member 3 times, nothing drawn at random;
+    # the model shares 8/14 and 6/14 are 0.029 off the weights, within the default 0.03.
+    assert out.sizes["number"] == 14
+    tp = out["tp"].isel(step=0, latitude=0, longitude=0)
+    assert sorted(tp.values.tolist()) == sorted([*A_VALUES * 2, *B_VALUES * 3])
+    assert out.attrs["ensemble_blend_probability_error_95"] == pytest.approx(0.2 / 7, abs=1e-6)
+    # Stricter: 20 is the first size that is exact.
+    exact = _run(mod, tmp_path, "--weight", "a=0.6", "--weight", "b=0.4", "--max-error", "0.01")
+    assert exact.sizes["number"] == 20
+    assert exact.attrs["ensemble_blend_max_probability_error"] == 0
+    assert exact.attrs["ensemble_blend_probability_error_95"] == 0
 
 
 def test_copies_small_size_keeps_every_member(mod, tmp_path, capsys):
@@ -88,8 +96,64 @@ def test_copies_small_size_keeps_every_member(mod, tmp_path, capsys):
 def test_copies_dropping_members_is_noted(mod, tmp_path, capsys):
     out = _run(mod, tmp_path, "--weight", "a=0.6", "--weight", "b=0.4", "--members", "5")
     assert out.sizes["number"] == 5
+    # A gets 3 slots for 4 members: no hard bound, only the sampling estimate.
     assert "ensemble_blend_max_probability_error" not in out.attrs
-    assert "some members are left out" in capsys.readouterr().err
+    assert out.attrs["ensemble_blend_probability_error_95"] > 0.03
+    assert "members drawn at random: a 3 of 4" in capsys.readouterr().err
+
+
+def _many(path, n):
+    """A model whose n members are 0, 1, ..., n-1 mm everywhere."""
+    return _model(path, tuple(float(v) for v in range(n)))
+
+
+def test_probability_error_formula(mod):
+    w = np.array([[0.656, 0.283, 0.061]])
+    sizes = np.array([30, 31, 101])
+    # 100 slots: 66 / 28 / 6, so 6 extra Cumulus copies, 28 of 31 GEFS, 6 of 101 KMSA drawn.
+    var = 6 * 24 / 29 + 28 * 3 / 30 + 6 * 95 / 100
+    share = 0.5 * (abs(0.66 - 0.656) + abs(0.28 - 0.283) + abs(0.06 - 0.061))
+    expected = (1.96 * np.sqrt(var) / 2 + 0.5) / 100 + share  # + half a count
+    assert mod._probability_error(100, w, sizes) == pytest.approx(expected)
+    # Copies that divide evenly have no error at all.
+    assert mod._probability_error(20, np.array([[0.6, 0.4]]), np.array([4, 2])) == 0
+
+
+def test_estimate_covers_random_draws(mod):
+    # Worst case: half of each model's members have the event.
+    w = np.array([0.9, 0.1])
+    sizes = np.array([10, 101])
+    event = [np.arange(10) < 5, np.arange(101) < 50]
+    exact = 0.9 * 0.5 + 0.1 * 50 / 101
+    errs = []
+    for seed in range(400):
+        _, picks = mod._allocate(60, w, sizes, np.random.default_rng(seed))
+        errs.append(abs(sum(event[k][idx].sum() for k, idx in picks) / 60 - exact))
+    assert np.quantile(errs, 0.95) <= mod._probability_error(60, w[None], sizes)
+
+
+def test_default_size_draws_members_of_low_weight_model(mod, tmp_path, capsys):
+    inputs = [_model(tmp_path / "a.zarr", A_VALUES), _many(tmp_path / "b.zarr", 50)]
+    out = _run(mod, tmp_path, "--weight", "a=0.95", "--weight", "b=0.05", inputs=inputs)
+    n = out.sizes["number"]
+    # Keeping every B member would need 1000 slots; 0.03 needs far fewer.
+    assert n < 200
+    assert out.attrs["ensemble_blend_probability_error_95"] <= 0.03
+    assert "ensemble_blend_max_probability_error" not in out.attrs
+    src = out["source_model"].isel(step=0).values
+    b_members = out["source_member"].isel(step=0).values[src == "b"]
+    assert len(b_members) == round(0.05 * n)
+    assert len(set(b_members.tolist())) == len(b_members)  # drawn without replacement
+    assert "members drawn at random: b" in capsys.readouterr().err
+
+
+def test_max_error_sets_the_default_size(mod, tmp_path):
+    inputs = [_model(tmp_path / "a.zarr", A_VALUES), _many(tmp_path / "b.zarr", 50)]
+    weights = ("--weight", "a=0.95", "--weight", "b=0.05")
+    strict = _run(mod, tmp_path, *weights, inputs=inputs).sizes["number"]
+    loose = _run(mod, tmp_path, *weights, "--max-error", "0.1", inputs=inputs)
+    assert loose.sizes["number"] < strict
+    assert loose.attrs["ensemble_blend_probability_error_95"] <= 0.1
 
 
 def test_copies_same_weights_keep_one_member_across_leads(mod, tmp_path):
@@ -163,6 +227,9 @@ def test_labels_from_flag(mod, tmp_path):
         ("--weight", "a=-1", "--weight", "b=2"),  # negative weight
         ("--weights", '{"a": 1}', "--weight", "b=1"),  # both forms
         ("--method", "weighted", "--members", "10"),
+        ("--method", "weighted", "--max-error", "0.05"),
+        ("--members", "10", "--max-error", "0.05"),  # one or the other
+        ("--max-error", "0"),
     ],
 )
 def test_bad_weights_exit_2(mod, tmp_path, args):

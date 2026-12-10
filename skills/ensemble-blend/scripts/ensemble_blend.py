@@ -27,8 +27,10 @@ NON_SPACE = ("number", "lead", "time", "step")
 LEAD_KEY = re.compile(r"^(?:week|lead|step)?[ _-]?(\d+)$", re.IGNORECASE)
 LABEL_SUFFIXES = ("_weekly", "_daily", "_monthly", "_init")
 AUTO_MEMBER_CAP = 1000
-# Default size: off the exact weighted pool by at most this much probability.
-COPIES_TOLERANCE = 0.01
+# Default size: the smallest whose probabilities stay this close to the exact weighted pool
+# for 95 % of events (sampling estimate, _probability_error).
+DEFAULT_MAX_ERROR = 0.03
+Z95 = 1.96
 
 
 def _label_from_path(path):
@@ -188,10 +190,36 @@ def _copies_error(n_slots, w, sizes):
     return worst
 
 
-def _auto_size(w, sizes, lossless):
-    """Smallest size from `lossless` up whose copies are within COPIES_TOLERANCE, else the best."""
-    errors = {m: _copies_error(m, w, sizes) for m in range(lossless, AUTO_MEMBER_CAP + 1)}
-    good = [m for m, err in errors.items() if err <= COPIES_TOLERANCE]
+def _probability_error(n_slots, w, sizes):
+    """Estimated |P(copies) - P(exact pool)| that 95 % of events stay within, worst lead.
+
+    Model k's n_k slots are r_k full rounds of its N_k members plus e_k = n_k mod N_k
+    members drawn at random without replacement (all of n_k when n_k < N_k). Only that
+    draw is random: the event count among the e_k is hypergeometric, with variance
+    e_k p(1-p) (N_k - e_k) / (N_k - 1), and p(1-p) <= 1/4 for an event not known in
+    advance, so sd <= sqrt(sum_k e_k (N_k - e_k) / (N_k - 1)) / (2 M). The error moves
+    in whole counts (steps of 1/M), so 1.96 sd gets half a count added (continuity
+    correction), which keeps the estimate on the safe side for small draws. On top comes
+    the fixed error of rounding the model shares to whole slots: at most
+    1/2 sum_k |n_k / M - w_k|.
+    """
+    import numpy as np
+
+    worst = 0.0
+    for wi in w:
+        count = _slot_counts(n_slots, wi)
+        extra = count % sizes
+        var = np.where(sizes > 1, extra * (sizes - extra) / np.maximum(sizes - 1, 1), 0.0).sum()
+        random_part = (Z95 * float(np.sqrt(var)) / 2 + 0.5) / n_slots if var > 0 else 0.0
+        share = 0.5 * float(np.abs(count / n_slots - wi).sum())
+        worst = max(worst, random_part + share)
+    return worst
+
+
+def _auto_size(w, sizes, max_error):
+    """Smallest size up to AUTO_MEMBER_CAP within max_error, else the size closest to it."""
+    errors = {m: _probability_error(m, w, sizes) for m in range(1, AUTO_MEMBER_CAP + 1)}
+    good = [m for m, err in errors.items() if err <= max_error + 1e-12]
     return good[0] if good else min(errors, key=lambda m: (round(errors[m], 9), m))
 
 
@@ -247,17 +275,25 @@ def _allocate(n_slots, w, sizes, rng):
 @weather_skill.argument(
     "--members",
     type=int,
-    help="copies: size of the blended ensemble (default: the smallest that keeps every member "
-    f"and every probability within {COPIES_TOLERANCE} of the exact pool, at most "
-    f"{AUTO_MEMBER_CAP}).",
+    help="copies: size of the blended ensemble (default: the smallest whose probabilities stay "
+    f"within --max-error of the exact pool, at most {AUTO_MEMBER_CAP}).",
+)
+@weather_skill.argument(
+    "--max-error",
+    type=float,
+    help="copies: probability error that 95%% of events stay within, for the default size "
+    f"(default {DEFAULT_MAX_ERROR}).",
 )
 @weather_skill.argument(
     "--seed",
     type=int,
     default=0,
-    help="copies: seed for choosing the members that get one extra copy (default 0).",
+    help="copies: seed for drawing members of models with fewer slots than members, and the "
+    "members that get one extra copy (default 0).",
 )
-def ensemble_blend(ds, label, weights, weight, variable, method, members, seed, **kwargs):
+def ensemble_blend(
+    ds, label, weights, weight, variable, method, members, max_error, seed, **kwargs
+):
     """Pool the members of several ensemble forecasts into one grand ensemble, weighted per model.
 
     Each member of model k counts w_k / N_k. --method copies writes an ordinary
@@ -275,8 +311,14 @@ def ensemble_blend(ds, label, weights, weight, variable, method, members, seed, 
         raise UsageError("pass at least two -i forecasts to blend")
     if members is not None and members < 1:
         raise UsageError(f"--members must be at least 1, got {members}")
-    if method == "weighted" and members is not None:
-        raise UsageError("--members goes with --method copies")
+    if method == "weighted" and (members is not None or max_error is not None):
+        raise UsageError("--members and --max-error go with --method copies")
+    if members is not None and max_error is not None:
+        raise UsageError("--max-error chooses the size; pass it or --members, not both")
+    if max_error is None:
+        max_error = DEFAULT_MAX_ERROR
+    elif not 0 < max_error < 1:
+        raise UsageError(f"--max-error must be between 0 and 1, got {max_error}")
 
     if label:
         if len(label) != len(ds):
@@ -420,24 +462,15 @@ def ensemble_blend(ds, label, weights, weight, variable, method, members, seed, 
         }
         summary = f"weighted: {n_total} members"
     else:
-        lossless = int(np.ceil(np.max(np.where(w > 0, sizes / np.where(w > 0, w, 1), 0)) - 1e-9))
         n_slots = members
         if n_slots is None:
-            if lossless > AUTO_MEMBER_CAP:
-                n_slots = AUTO_MEMBER_CAP
+            n_slots = _auto_size(w, sizes, max_error)
+            if _probability_error(n_slots, w, sizes) > max_error + 1e-12:
                 print(
-                    f"Note: keeping every member needs {lossless} members; using "
-                    f"{AUTO_MEMBER_CAP}, so some members of low-weight models are left out.",
+                    f"Note: no size up to {AUTO_MEMBER_CAP} keeps 95% of probabilities within "
+                    f"{max_error}; using {n_slots}, the closest.",
                     file=sys.stderr,
                 )
-            else:
-                n_slots = _auto_size(w, sizes, lossless)
-        elif n_slots < lossless:
-            print(
-                f"Note: --members {n_slots} is below {lossless}, the size that keeps every "
-                "member; some members are left out.",
-                file=sys.stderr,
-            )
         per_lead, src_model, src_member, realised = [], [], [], np.zeros_like(w)
         for i in range(n_lead):
             rng = np.random.default_rng(seed)
@@ -456,14 +489,24 @@ def ensemble_blend(ds, label, weights, weight, variable, method, members, seed, 
             source_member=(("lead", "number"), np.array(src_member)),
         )
         off = float(np.abs(realised - w).max())
-        summary = f"copies: {n_slots} equal-weight members (model weights within {off:.3f}"
-        if n_slots >= lossless:
-            err = _copies_error(n_slots, w, sizes)
-            summary += f"; any probability within {err:.3f} of the exact weighted pool"
-            out_error = err
+        est_error = _probability_error(n_slots, w, sizes)
+        slots = np.rint(realised * n_slots).astype(int)
+        drawn = [
+            f"{lab} {int(slots[w[:, j] > 0, j].min())} of {sizes[j]}"
+            for j, lab in enumerate(labels)
+            if (slots[w[:, j] > 0, j] < sizes[j]).any()
+        ]
+        summary = (
+            f"copies: {n_slots} equal-weight members (model weights within {off:.3f}; 95% of "
+            f"probabilities within {est_error:.3f} of the exact weighted pool"
+        )
+        out_error = None
+        if not drawn:
+            # Every member kept: the hard bound for any event holds.
+            out_error = _copies_error(n_slots, w, sizes)
+            summary += f", any probability within {out_error:.3f}"
         else:
-            summary += "; some members left out"
-            out_error = None
+            summary += f"; members drawn at random: {', '.join(drawn)}"
         summary += ")"
 
     values["source_model"].attrs = {"long_name": "model the member comes from"}
@@ -480,8 +523,10 @@ def ensemble_blend(ds, label, weights, weight, variable, method, members, seed, 
         ensemble_blend_weight_source=source,
         ensemble_blend_members=json.dumps(dict(zip(labels, map(int, sizes), strict=True))),
     )
-    if method == "copies" and out_error is not None:
-        out.attrs["ensemble_blend_max_probability_error"] = round(out_error, 6)
+    if method == "copies":
+        out.attrs["ensemble_blend_probability_error_95"] = round(est_error, 6)
+        if out_error is not None:
+            out.attrs["ensemble_blend_max_probability_error"] = round(out_error, 6)
     if inits:
         out.attrs["ensemble_blend_inits"] = json.dumps(inits)
         if len(set(inits.values())) > 1:
