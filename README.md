@@ -19,6 +19,10 @@ multi-model grand ensemble. Built on
 | [`kmsa-wrf-fetch`](skills/kmsa-wrf-fetch/) | Read one KMSA WRF run (`--product 7day` or `daily`; 3-hourly, ~0.036° Kenya grid) as a forecast Zarr of `tp` rates and `t2m`, or every WRF field with `--product full`, from the private `gs://sheerwater-datalake/kmsa-wrf` mirror. **Private use only: requires `GCLOUD_SERVICE_CREDENTIALS` with read access to that bucket.** |
 | [`iod-mode-index`](skills/iod-mode-index/) | Dipole Mode Index (West − East) plus west/east box means from a pre-computed temperature anomaly |
 | [`iod-enso-fetch`](skills/iod-enso-fetch/) | Fetch BoM IOD / ENSO observation or ACCESS-S forecast PNGs, or official index values as a Zarr (`--format data` / `-o *.zarr`) |
+| [`enso-classify`](skills/enso-classify/) | El Niño / La Niña / neutral and weak–very strong for every ENSO year from RONI (five-season rule, plus DJF-only phase); prints years for composites |
+| [`analog-composite`](skills/analog-composite/) | Composite of a seasonal field over analog years: anomaly, percent of average, tercile/quintile frequencies, Wilcoxon and detrended-bootstrap p values |
+| [`standardized-index`](skills/standardized-index/) | Non-parametric SPI / SPEI (Gringorten) from a monthly Zarr, any accumulation window and reference period |
+| [`smoothed-dry-spell`](skills/smoothed-dry-spell/) | Days in 10-day-smoothed dry spells after CHC onset, per season, from daily rainfall |
 | [`analog-years`](skills/analog-years/) | Analog years for a `--date` (stub: 2026 → 1982, 1994, 1997, 2006, 2015, 2019, 2023; other years error) |
 | [`mjo-forecast-fetch`](skills/mjo-forecast-fetch/) | Fetch the latest CPC CLIVAR MJO Wheeler–Hendon phase-space PNG (GEFS, CFS, CMC, JMA, ECMWF 15-day, ECMWF 46-day extended range, BoM) |
 | [`ncics-mjo-png`](skills/ncics-mjo-png/) | Fetch an NCICS MJO / equatorial-wave map or Hovmöller PNG (default live Africa 7-day OLR map; `--date` for archive snapshots; `--product hovmoller` for tropics 15S–15N) |
@@ -58,6 +62,19 @@ uv run skills/iod-enso-fetch/scripts/fetch.py --index iod --product forecast -o 
 IOD_INIT=$(uv run skills/iod-enso-fetch/scripts/fetch.py --index iod --product forecast --probe-latest)
 uv run skills/iod-enso-fetch/scripts/fetch.py \
   --index iod --product forecast --date "$IOD_INIT" -o /tmp/iod_fc_dated.png
+
+# Moderate-to-strong El Niño years from RONI, then a DJF SPI-3 composite over them
+uv run skills/iod-enso-fetch/scripts/fetch.py --index roni -o /tmp/roni.zarr
+YEARS=$(uv run skills/enso-classify/scripts/classify.py -i /tmp/roni.zarr --phase el_nino \
+  --min-strength moderate --years 1981-2025 --emit years)
+uv run skills/standardized-index/scripts/standardize.py -i /tmp/chirps_sadc_monthly.zarr \
+  -o /tmp/spi3.zarr --window 3 --reference 1991-2020
+uv run skills/analog-composite/scripts/composite.py -i /tmp/spi3.zarr -o /tmp/elnino_djf.zarr \
+  --month 2 --years "$YEARS" --year-offset 1 --reference 1991-2020
+
+# Smoothed dry-spell days after onset, October–March seasons
+uv run skills/smoothed-dry-spell/scripts/dry_spell.py -i /tmp/chirps_sadc_daily.zarr \
+  -o /tmp/dry_spells.zarr --season-start 10-01 --season-end 03-31
 
 # Analog years for 2026 (stub)
 uv run skills/analog-years/scripts/analog_years.py --date 2026-09-01

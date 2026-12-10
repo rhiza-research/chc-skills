@@ -1,0 +1,101 @@
+"""Tests for standardized-index (synthetic monthly data; no network)."""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import pytest
+import xarray as xr
+from conftest import load_skill, run_skill, write_zarr
+from scipy.stats import norm
+
+
+@pytest.fixture(scope="module")
+def mod():
+    return load_skill("standardized-index", "standardize")
+
+
+def _monthly(values, start="1991-01", lat=2, lon=3):
+    times = pd.date_range(f"{start}-01", periods=len(values), freq="MS")
+    data = np.broadcast_to(np.asarray(values, float)[:, None, None], (len(values), lat, lon))
+    ds = xr.Dataset(
+        {"precip": (("time", "latitude", "longitude"), data.copy())},
+        coords={
+            "time": times,
+            "latitude": np.arange(lat, dtype=float),
+            "longitude": np.arange(lon, dtype=float),
+        },
+    )
+    ds["precip"].attrs["units"] = "mm day-1"
+    return ds
+
+
+def _run(mod, tmp_path, ds, *argv):
+    path = tmp_path / "in.zarr"
+    write_zarr(ds, path)
+    out = tmp_path / "out.zarr"
+    run_skill(mod.standardized_index, "-i", str(path), "-o", str(out), *argv)
+    return xr.open_zarr(out)
+
+
+def test_gringorten_ranks_and_ties(mod):
+    values = np.array([[1.0], [2.0], [2.0], [4.0]])
+    z, n = mod.gringorten_index(values, np.array([True] * 4))
+    p = (np.array([1, 2.5, 2.5, 4]) - 0.44) / (4 + 0.12)
+    np.testing.assert_allclose(z[:, 0], norm.ppf(p), rtol=1e-6)
+    assert n[0] == 4
+
+
+def test_value_outside_the_reference_is_ranked_as_added(mod):
+    values = np.array([[1.0], [2.0], [3.0], [10.0]])
+    z, _n = mod.gringorten_index(values, np.array([True, True, True, False]))
+    # 10 is the largest of 4 values once added: rank 4 of n = 4.
+    assert z[3, 0] == pytest.approx(norm.ppf((4 - 0.44) / 4.12), rel=1e-6)
+    assert z[0, 0] == pytest.approx(norm.ppf((1 - 0.44) / 3.12), rel=1e-6)
+
+
+def test_each_calendar_month_is_ranked_separately(mod, tmp_path):
+    # 30 years; every month has values rising with the year, at a different level per month.
+    years = 30
+    values = [m * 100 + y for y in range(years) for m in range(12)]
+    ds = _run(mod, tmp_path, _monthly(values), "--min-years", "20")
+    spi = ds.precip_spi.isel(latitude=0, longitude=0)
+    jan = spi.sel(time=spi.time.dt.month == 1).values
+    np.testing.assert_allclose(jan, norm.ppf((np.arange(1, 31) - 0.44) / 30.12), rtol=1e-5)
+    assert ds.precip_spi.attrs["units"] == "1"
+    assert str(ds.time_bounds.values[0][1])[:10] == "1991-02-01"
+
+
+def test_window_accumulates_and_drops_the_first_months(mod, tmp_path):
+    values = np.arange(36 * 12, dtype=float)
+    ds = _run(mod, tmp_path, _monthly(values), "--window", "3", "--min-years", "20")
+    assert str(ds.time.values[0])[:10] == "1991-03-01"
+    assert str(ds.time_bounds.values[0][0])[:10] == "1991-01-01"
+    assert ds.precip_spi.attrs["accumulation_months"] == 3
+
+
+def test_reference_period_and_min_years(mod, tmp_path):
+    rng = np.random.default_rng(0)
+    values = rng.gamma(2.0, 2.0, size=40 * 12)
+    ds = _run(mod, tmp_path, _monthly(values), "--reference", "1991-2020", "--min-years", "25")
+    assert np.isfinite(ds.precip_spi.values).all()
+    ds = _run(mod, tmp_path, _monthly(values), "--reference", "1991-2010", "--min-years", "25")
+    assert np.isnan(ds.precip_spi.values).all()
+
+
+def test_missing_month_is_nan_and_breaks_the_window(mod, tmp_path):
+    values = np.arange(30 * 12, dtype=float)
+    ds_in = _monthly(values)
+    ds_in = ds_in.drop_sel(time=np.datetime64("2000-06-01"))
+    ds = _run(mod, tmp_path, ds_in, "--window", "2", "--min-years", "20")
+    v = ds.precip_spi.isel(latitude=0, longitude=0)
+    assert np.isnan(v.sel(time="2000-07-01").item())
+    assert "2000-06-01" not in [str(t)[:10] for t in ds.time.values]
+
+
+def test_daily_input_is_refused(mod, tmp_path):
+    times = pd.date_range("2000-01-01", periods=60, freq="D")
+    ds = xr.Dataset({"precip": ("time", np.ones(60))}, coords={"time": times})
+    with pytest.raises(SystemExit) as exc:
+        _run(mod, tmp_path, ds)
+    assert exc.value.code == 2
