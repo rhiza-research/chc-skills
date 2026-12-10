@@ -27,7 +27,7 @@ from weather_skills_core.decorator import prepare_dataset_output
 from weather_skills_core.units import stamp_data_interval
 
 # Auto-populated by the version-bump CI workflow. Do not edit manually.
-_SKILL_VERSION = "0.0.1"
+_SKILL_VERSION = "0.0.2"
 
 CHC_BASE = "https://data.chc.ucsb.edu/products/CHIRPS/v3.0/daily"
 # Final: validated sat record (IMERG-timed days), cloud-optimized GeoTIFFs.
