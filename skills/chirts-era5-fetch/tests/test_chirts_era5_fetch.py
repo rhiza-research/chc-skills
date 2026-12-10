@@ -203,6 +203,24 @@ def test_unreadable_netcdf_falls_back_to_geotiffs(mod, archive, monkeypatch, tmp
     np.testing.assert_allclose(ds.tmin.isel(latitude=0, longitude=0).values, [15.0, 16.0])
 
 
+def test_rate_limited_netcdf_stops_instead_of_reading_geotiffs(mod, archive, monkeypatch, tmp_path):
+    _add_nc, _tifs, asked = archive
+    monkeypatch.setattr(mod, "_RETRY_WAIT_S", 0)
+    errors = iter([OSError("HTTP 429 opening it"), TimeoutError()])  # the 2nd has no message
+
+    def busy(rel):
+        asked.append(rel)
+        raise next(errors)
+
+    monkeypatch.setattr(mod, "open_nc", busy)
+    with pytest.raises(SystemExit) as exc:
+        _run(
+            mod, tmp_path, "--start-time", "2026-01-01", "--end-time", "2026-01-02", "--bbox", CORE
+        )
+    assert exc.value.code != 0
+    assert not [a for a in asked if a.endswith(".tif")]
+
+
 def test_part_year_pentad_netcdf_is_not_trusted(mod, archive, tmp_path):
     add_nc, tifs, _asked = archive
     # 60 entries labelled in sequence: in the archive these labels drift, so GeoTIFFs are used.
