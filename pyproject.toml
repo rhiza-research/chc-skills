@@ -31,6 +31,7 @@ dev = [
     "google-auth",
     "rasterio>=1.3",
     "shapely>=2",
+    "certifi",
 ]
 
 [tool.uv.sources]

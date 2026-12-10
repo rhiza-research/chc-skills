@@ -16,6 +16,7 @@ multi-model grand ensemble. Built on
 | --- | --- |
 | [`subc-mme-fetch`](skills/subc-mme-fetch/) | Fetch one SubC global MME outlook (`--outlook 7d\|15d\|30d`; mean + anomaly per variable) as a forecast Zarr. `--probe-latest VAR` gives the latest init and warns when its window has already ended |
 | [`chirps-fetch`](skills/chirps-fetch/) | Fetch CHIRPS v3 daily rainfall (0.05°, 1998 on) straight from the CHC data server: the final sat record, then preliminary days after it, read for just the bbox. No credentials |
+| [`chirps-gefs-fetch`](skills/chirps-gefs-fetch/) | Fetch one CHIRPS-GEFS precipitation forecast (0.05°, issued daily) by issue date: 16 daily leads, a 5/10/15/16-day total, or a CHIRPS pentad / dekad, with anomalies, as a forecast Zarr of `mm day-1` rates. FTP by default; `--protocol https` reads only the bbox rows |
 | [`kmsa-wrf-fetch`](skills/kmsa-wrf-fetch/) | Read one KMSA WRF run (`--product 7day` or `daily`; 3-hourly, ~0.036° Kenya grid) as a forecast Zarr of `tp` rates and `t2m`, or every WRF field with `--product full`, from the private `gs://sheerwater-datalake/kmsa-wrf` mirror. **Private use only: requires `GCLOUD_SERVICE_CREDENTIALS` with read access to that bucket.** |
 | [`iod-mode-index`](skills/iod-mode-index/) | Dipole Mode Index (West − East) plus west/east box means from a pre-computed temperature anomaly |
 | [`iod-enso-fetch`](skills/iod-enso-fetch/) | Fetch BoM IOD / ENSO observation or ACCESS-S forecast PNGs, or official index values as a Zarr (`--format data` / `-o *.zarr`) |
