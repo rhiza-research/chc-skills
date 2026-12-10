@@ -30,7 +30,7 @@ from weather_skills_core.standard_utils import bbox_subset, ensure_normalized_lo
 from weather_skills_core.units import stamp_precip_amounts, to_standard_units
 
 # Auto-populated by the version-bump CI workflow. Do not edit manually.
-_SKILL_VERSION = "0.0.7"
+_SKILL_VERSION = "0.0.8"
 
 # Public GCS mirror of the CHC SubC archive in its flat layout (no per-init folders).
 _BUCKET = "sheerwater-public-datalake"
