@@ -29,9 +29,10 @@ dev = [
     "matplotlib>=3.8",
     "pillow",
     "google-auth",
-    "rasterio>=1.3",
+    "rasterio>=1.5.2",
     "shapely>=2",
     "certifi",
+    "h5py>=3.16.0",
 ]
 
 [tool.uv.sources]
