@@ -22,6 +22,7 @@ CHIRTS-GEFS Tmax forecast. Built on
 | [`iod-mode-index`](skills/iod-mode-index/) | Dipole Mode Index (West − East) plus west/east box means from a pre-computed temperature anomaly |
 | [`iod-enso-fetch`](skills/iod-enso-fetch/) | Fetch BoM IOD / ENSO observation or ACCESS-S forecast PNGs, or official index values as a Zarr (`--format data` / `-o *.zarr`) |
 | [`siod-index`](skills/siod-index/) | Subtropical Indian Ocean Dipole index (SST anomaly south of Madagascar minus west of Australia), standardized, with phase and sustained events: from NOAA OISST v2.1 monthly SST (1981-09 on, reproduces the RAMP Lab SIOD Monitor) or from any SST-anomaly grid such as a forecast |
+| [`index-classify`](skills/index-classify/) | Classify the years of any monthly climate index (SIOD, RONI, DMI) as positive / negative / neutral and weak to very strong, from a peak season (e.g. DJF), runs of months beyond a threshold, or reference terciles; prints a table, years or JSON. Reproduces `enso-classify` on RONI |
 | [`enso-classify`](skills/enso-classify/) | El Niño / La Niña / neutral and weak–very strong for every ENSO year from RONI (five-season rule, plus DJF-only phase); prints years for composites |
 | [`analog-composite`](skills/analog-composite/) | Composite of a seasonal field over analog years: anomaly, percent of average, tercile/quintile frequencies, Wilcoxon and detrended-bootstrap p values |
 | [`standardized-index`](skills/standardized-index/) | Non-parametric SPI / SPEI (Gringorten) from a monthly Zarr, any accumulation window and reference period |
