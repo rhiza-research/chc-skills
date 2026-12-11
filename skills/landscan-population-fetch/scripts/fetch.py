@@ -1,7 +1,7 @@
 # /// script
 # requires-python = ">=3.12,<3.13"
 # dependencies = [
-#   "weather-skills-core>=0.1.1",
+#   "weather-skills-core>=0.4.2",
 #   "numpy",
 #   "rasterio>=1.3",
 #   "shapely>=2",
@@ -22,7 +22,7 @@ from weather_skills_core.cf import stamp_cf_coords, udunits_error
 from weather_skills_core.standard_utils import polygon_from_geojson
 
 # Auto-populated by the version-bump CI workflow. Do not edit manually.
-_SKILL_VERSION = "0.0.2"
+_SKILL_VERSION = "0.0.3"
 
 # Source-to-output transform:
 # - band 1 int32 people per 30" cell -> `population` (float32, units "1"); the nodata value
