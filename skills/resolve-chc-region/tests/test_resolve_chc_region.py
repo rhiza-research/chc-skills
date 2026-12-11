@@ -143,3 +143,50 @@ def test_east_africa_stops_at_15s(tmp_path, capsys, resolve):
     assert feature["properties"]["name"] == "East Africa"
     assert feature["properties"]["level"] == "region"
     assert feature["geometry"]["type"] == "MultiPolygon"
+
+
+@pytest.mark.parametrize(
+    ("name", "bbox"),
+    [
+        ("Southern Africa core domain", (-15.0, 26.5, -27.0, 36.0)),
+        ("SA core", (-15.0, 26.5, -27.0, 36.0)),
+        ("Southern Africa regional domain", (-15.0, 12.5, -35.0, 42.5)),
+        ("sa regional", (-15.0, 12.5, -35.0, 42.5)),
+    ],
+)
+def test_magadzire_domains(capsys, resolve, name, bbox):
+    run_skill(resolve, name)
+    out = capsys.readouterr().out.strip()
+    assert tuple(float(v) for v in out.split("/")) == pytest.approx(bbox)
+
+
+def test_sadc_outline_and_member_states(tmp_path, capsys, resolve):
+    outline, members = tmp_path / "sadc.json", tmp_path / "members.json"
+    run_skill(
+        resolve,
+        "Southern African Development Community",
+        "--geojson",
+        str(outline),
+        "--countries-geojson",
+        str(members),
+    )
+    n, w, s, e = (float(v) for v in capsys.readouterr().out.strip().split("/"))
+    # DRC to the north, Cape Agulhas to the south (no sub-Antarctic islands), Mauritius east.
+    assert 5 < n < 6 and 11 < w < 13 and -35.5 < s < -34 and 57 < e < 58.5
+    (feature,) = json.loads(outline.read_text(encoding="utf-8"))["features"]
+    assert feature["properties"]["region_name"] == "sadc"
+    assert feature["geometry"]["type"] == "MultiPolygon"
+    states = json.loads(members.read_text(encoding="utf-8"))["features"]
+    iso = {f["properties"]["iso3"] for f in states}
+    assert len(states) == 16 and {"MWI", "ZWE", "COD", "MUS", "SYC", "COM"} <= iso
+
+
+def test_countries_geojson_only_for_sadc(tmp_path, resolve):
+    with pytest.raises(SystemExit) as exc:
+        run_skill(resolve, "Kenya", "--countries-geojson", str(tmp_path / "x.json"))
+    assert exc.value.code == 2
+
+
+def test_bare_southern_africa_is_ambiguous(mod):
+    with pytest.raises(UsageError, match="SADC"):
+        mod.load("Southern Africa")

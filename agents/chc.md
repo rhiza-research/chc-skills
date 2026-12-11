@@ -197,7 +197,11 @@ weather-skills transforms and plotters when those are available (for example
   (a supplied ~126,000 km² outline, larger than HydroBASINS, so basin
   totals differ from other basin products), **Kenya**'s official KNSDI
   national outline, the **Kenya OND region** briefing box (also "Kenya OND
-  briefing box"), and **East Africa** clipped at 15°S.
+  briefing box"), **East Africa** clipped at 15°S, **SADC** (16 member
+  states; `--countries-geojson` writes each state's outline), and the
+  **Southern Africa core domain** (26.5–36°E, 27–15°S) and **regional
+  domain** (12.5–42.5°E, 35–15°S) of Magadzire et al. (2026). Bare
+  "Southern Africa" is ambiguous and exits 2; ask which one is meant.
   `--counties-geojson` (Kenya) writes the 47 KNSDI county polygons for
   `plot --layer outline:` county lines. Fetch over the bbox, then mask with
   `clip-region --geojson`. Use it instead of `resolve-region` for the Tana
