@@ -36,6 +36,12 @@ _SKILL_VERSION = "0.0.1"
 # Estimates: per calendar month and cell, a two-parameter gamma fitted by maximum
 # likelihood to the reference years' positive values (location 0), mixed with the share
 # of zeros q: H(x) = q + (1 - q) G(x). The index is the standard normal quantile of H(x).
+#
+# --distribution log-logistic is the SPEI (Vicente-Serrano et al. 2010; Begueria et al.
+# 2014, as in the R SPEI package): per calendar month and cell, a three-parameter
+# log-logistic (Hosking's generalized logistic) fitted to the reference years by unbiased
+# L-moments. It accepts negative values, so it suits the climatic water balance P - PET
+# that --pet builds.
 
 GRINGORTEN_A = 0.44
 
@@ -164,6 +170,68 @@ def gamma_index(values, ref_mask):
     return z, n_ref
 
 
+def l_moments(ref):
+    """Unbiased sample L-moments (l1, l2, t3) and counts along axis 0; NaN = missing."""
+    import numpy as np
+
+    x = np.sort(ref, axis=0)  # NaN sorts last
+    n = np.isfinite(ref).sum(axis=0)
+    i = np.arange(x.shape[0], dtype="float64").reshape((-1,) + (1,) * (x.ndim - 1))
+    valid = i < n
+    xv = np.where(valid, x, 0.0)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        b0 = xv.sum(axis=0) / n
+        b1 = (xv * i / (n - 1)).sum(axis=0) / n
+        b2 = (xv * i * (i - 1) / ((n - 1) * (n - 2))).sum(axis=0) / n
+        l1 = b0
+        l2 = 2 * b1 - b0
+        t3 = (6 * b2 - 6 * b1 + b0) / l2
+    return l1, l2, t3, n
+
+
+def glo_fit(ref):
+    """Generalized-logistic location, scale and shape (xi, alpha, k) by L-moments (Hosking)."""
+    import numpy as np
+
+    l1, l2, t3, n = l_moments(ref)
+    k = -t3
+    with np.errstate(invalid="ignore", divide="ignore"):
+        small = np.abs(k) < 1e-6
+        kpi = np.where(small, 1.0, k * np.pi)
+        alpha = np.where(small, l2, l2 * np.sin(kpi) / kpi)
+        xi = np.where(small, l1, l1 - alpha * (1 / np.where(small, 1.0, k) - np.pi / np.sin(kpi)))
+    bad = (n < 3) | ~(l2 > 0)
+    return (np.where(bad, np.nan, xi), np.where(bad, np.nan, alpha), np.where(bad, np.nan, k), n)
+
+
+def glo_cdf(x, xi, alpha, k):
+    """Generalized-logistic CDF; 0 or 1 beyond the distribution's bound."""
+    import numpy as np
+
+    with np.errstate(invalid="ignore", divide="ignore", over="ignore"):
+        z = (x - xi) / alpha
+        small = np.abs(k) < 1e-6
+        arg = 1 - k * z
+        y = np.where(small, z, -np.log(np.where(arg > 0, arg, 1.0)) / np.where(small, 1.0, k))
+        p = 1 / (1 + np.exp(-y))
+        beyond = ~small & (arg <= 0)
+        p = np.where(beyond, np.where(k > 0, 1.0, 0.0), p)
+    return np.where(np.isfinite(x) & np.isfinite(xi), p, np.nan)
+
+
+def loglogistic_index(values, ref_mask):
+    """SPEI along axis 0 of ``values`` (one calendar month, years first), fitted on the reference."""
+    import numpy as np
+    from scipy.special import ndtri
+
+    xi, alpha, k, n_ref = glo_fit(values[ref_mask])
+    p = glo_cdf(values, xi, alpha, k)
+    with np.errstate(invalid="ignore"):
+        z = ndtri(np.clip(p, P_CLIP, 1 - P_CLIP)).astype("float32")
+    z[~np.isfinite(p)] = np.nan
+    return z, n_ref
+
+
 def _variables(ds, variable) -> list[str]:
     if isinstance(variable, str):
         variable = [variable]
@@ -176,6 +244,63 @@ def _variables(ds, variable) -> list[str]:
     if bad:
         raise UsageError(f"{bad} not found with a time dim; time variables: {timed}.")
     return list(dict.fromkeys(variable))
+
+
+def _water_balance(ds, variable, pet, pet_input):
+    """P - PET as one variable named after P, in P's units, on the times both have."""
+    import numpy as np
+    import pandas as pd
+    import xarray as xr
+    from weather_skills_core.units import dequantify_dataset, ureg
+
+    source = pet_input if pet_input is not None else ds
+    if pet not in source.data_vars:
+        where = "--pet-input" if pet_input is not None else "--input"
+        raise UsageError(f"--pet {pet!r} not in {where}; variables: {sorted(source.data_vars)}.")
+    candidates = [v for v in _variables(ds, variable) if v != pet]
+    if len(candidates) != 1:
+        raise UsageError(
+            f"--pet needs exactly one precipitation variable; pass -v (candidates: {candidates})."
+        )
+    precip = dequantify_dataset(ds[[candidates[0]]])[candidates[0]].reset_coords(drop=True)
+    et = dequantify_dataset(source[[pet]])[pet].reset_coords(drop=True)
+    p_units, e_units = precip.attrs.get("units"), et.attrs.get("units")
+    if p_units and e_units and p_units != e_units:
+        try:
+            et = et * ureg.Quantity(1.0, e_units).to(p_units).magnitude
+        except Exception as exc:
+            raise UsageError(
+                f"--pet units {e_units!r} do not convert to the precipitation's {p_units!r}; "
+                "make both rates (mm day-1) or both totals (convert-to-totals)."
+            ) from exc
+    for dim in set(precip.dims) & set(et.dims) - {"time"}:
+        if precip.sizes[dim] == et.sizes[dim] and np.allclose(
+            precip[dim].values.astype("float64"), et[dim].values.astype("float64"), atol=1e-6
+        ):
+            et = et.assign_coords({dim: precip[dim].values})
+    # Month starts on both, so a mid-month label on one side still lines up.
+    precip, et = (
+        da.assign_coords(time=pd.DatetimeIndex(da["time"].values).to_period("M").to_timestamp())
+        for da in (precip, et)
+    )
+    for da, label in ((precip, precip.name), (et, pet)):
+        if pd.Index(da["time"].values).has_duplicates:
+            raise UsageError(
+                f"{label} has more than one value in a month; aggregate it first: "
+                "aggregate-temporal --period monthly."
+            )
+    precip, et = xr.align(precip, et, join="inner")
+    if precip.size == 0:
+        raise UsageError(
+            "precipitation and --pet share no times or cells; put them on one grid first "
+            "(coarsen, or downscale --reference-grid) and on monthly steps."
+        )
+    balance = (precip - et).assign_attrs(
+        units=p_units or e_units or "",
+        water_balance=f"{precip.name} - {pet}",
+        long_name=f"climatic water balance {precip.name} - {pet}",
+    )
+    return xr.Dataset({precip.name: balance})
 
 
 @weather_skill(name="standardized-index", version=_SKILL_VERSION)
@@ -206,15 +331,34 @@ def _variables(ds, variable) -> list[str]:
 )
 @weather_skill.argument(
     "--distribution",
-    choices=["empirical", "gamma"],
-    default="empirical",
-    help="empirical: Gringorten ranks, no fit (default). gamma: fitted gamma SPI (McKee).",
+    choices=["empirical", "gamma", "log-logistic"],
+    help="empirical: Gringorten ranks, no fit. gamma: fitted gamma SPI (McKee). "
+    "log-logistic: SPEI fit. Default: log-logistic with --pet, else empirical.",
 )
 @weather_skill.argument(
-    "--name", default="spi", help="Suffix of the output variables (VAR_NAME). Default: spi."
+    "--pet",
+    help="Potential/reference ET variable: standardize the water balance P - PET (SPEI).",
+)
+@weather_skill.argument(
+    "--pet-input",
+    type=Dataset("any"),
+    help="Zarr holding --pet, when it is not in --input (same grid, monthly).",
+)
+@weather_skill.argument(
+    "--name", help="Suffix of the output variables (VAR_NAME). Default: spei with --pet, else spi."
 )
 def standardized_index(
-    ds, output, variable, window, reference, min_years, name, distribution="empirical", **kwargs
+    ds,
+    output,
+    variable,
+    window,
+    reference,
+    min_years,
+    name=None,
+    distribution=None,
+    pet=None,
+    pet_input=None,
+    **kwargs,
 ):
     """Compute a standardized index (SPI, SPEI) from a monthly weather-skills Zarr."""
     import numpy as np
@@ -228,10 +372,18 @@ def standardized_index(
         raise UsageError("--window must be >= 1.")
     if min_years < 2:
         raise UsageError("--min-years must be >= 2.")
+    if pet_input is not None and not pet:
+        raise UsageError("--pet-input needs --pet VAR naming the evapotranspiration variable.")
+    distribution = distribution or ("log-logistic" if pet else "empirical")
+    name = name or ("spei" if pet else "spi")
     if not name.isidentifier():
         raise UsageError(f"--name {name!r} must be a plain identifier such as spi or spei.")
-    names = _variables(ds, variable)
-    ds = dequantify_dataset(ds[names]).reset_coords(drop=True)
+    if pet:
+        ds = _water_balance(ds, variable, pet, pet_input)
+        names = list(ds.data_vars)
+    else:
+        names = _variables(ds, variable)
+        ds = dequantify_dataset(ds[names]).reset_coords(drop=True)
     ds, given = _monthly(ds)
     if window > 1:
         # Mean over the window ending on each month; a missing month makes it NaN.
@@ -246,11 +398,16 @@ def standardized_index(
             f"({times.year.min()}-{times.year.max()})."
         )
 
-    method = (
-        "gamma distribution fitted by maximum likelihood, per month"
-        if distribution == "gamma"
-        else "non-parametric, Gringorten plotting positions, per month"
-    )
+    method = {
+        "gamma": "gamma distribution fitted by maximum likelihood, per month",
+        "log-logistic": "log-logistic distribution fitted by unbiased L-moments, per month",
+        "empirical": "non-parametric, Gringorten plotting positions, per month",
+    }[distribution]
+    index = {
+        "gamma": gamma_index,
+        "log-logistic": loglogistic_index,
+        "empirical": gringorten_index,
+    }[distribution]
     out = xr.Dataset(coords=ds.coords)
     thin = 0
     for var in names:
@@ -261,7 +418,6 @@ def standardized_index(
             idx = np.nonzero(times.month == month)[0]
             if idx.size == 0:
                 continue
-            index = gamma_index if distribution == "gamma" else gringorten_index
             z, n_ref = index(values[idx], in_ref[idx])
             few = n_ref < min_years
             thin = max(thin, int(np.sum(few)))
@@ -275,7 +431,7 @@ def standardized_index(
                 "long_name": f"standardized {var} ({method.removesuffix(', per month')})",
                 "distribution": distribution,
                 "units": "1",
-                "standardized_variable": var,
+                "standardized_variable": ds[var].attrs.get("water_balance", var),
                 "accumulation_months": window,
                 "reference_period": f"{ref_years[0]}-{ref_years[1]}",
             },

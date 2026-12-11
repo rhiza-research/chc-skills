@@ -141,3 +141,79 @@ def test_gamma_option_end_to_end(mod, tmp_path):
     # A gamma SPI is not bounded by the sample size like the empirical one.
     assert float(abs(spi).max()) > 1.5
     assert abs(float(spi.mean())) < 0.2
+
+
+def _glo_quantile(f, xi, alpha, k):
+    return xi + alpha * (1 - ((1 - f) / f) ** k) / k
+
+
+def test_l_moments_match_the_unbiased_estimator(mod):
+    x = np.array([3.0, 1.0, 10.0, 4.0, 2.0, np.nan])
+    l1, l2, t3, n = mod.l_moments(x)
+    s = np.sort(x[np.isfinite(x)])
+    m = len(s)
+    j = np.arange(m)
+    b0 = s.mean()
+    b1 = np.sum(j / (m - 1) * s) / m
+    b2 = np.sum(j * (j - 1) / ((m - 1) * (m - 2)) * s) / m
+    assert n == 5
+    np.testing.assert_allclose(
+        [l1, l2, t3], [b0, 2 * b1 - b0, (6 * b2 - 6 * b1 + b0) / (2 * b1 - b0)]
+    )
+
+
+def test_glo_fit_recovers_parameters_and_gives_normal_index(mod):
+    rng = np.random.default_rng(1)
+    f = rng.uniform(size=(4000, 2))
+    params = [(-0.5, 1.2, 0.15), (2.0, 0.6, -0.2)]
+    x = np.stack([_glo_quantile(f[:, c], *params[c]) for c in range(2)], axis=1)
+    xi, alpha, k, _ = mod.glo_fit(x)
+    for c, (xi0, a0, k0) in enumerate(params):
+        assert abs(xi[c] - xi0) < 0.06 and abs(alpha[c] - a0) < 0.05 and abs(k[c] - k0) < 0.03
+    z, _ = mod.loglogistic_index(x, np.ones(len(x), bool))
+    np.testing.assert_allclose(z.mean(axis=0), 0, atol=0.05)
+    np.testing.assert_allclose(z.std(axis=0), 1, atol=0.05)
+    # The CDF inverts the quantile function.
+    np.testing.assert_allclose(mod.glo_cdf(_glo_quantile(0.3, 1.0, 2.0, 0.1), 1.0, 2.0, 0.1), 0.3)
+
+
+def test_spei_from_pet_in_the_same_zarr(mod, tmp_path):
+    rng = np.random.default_rng(2)
+    n = 12 * 40
+    ds = _monthly(rng.gamma(2.0, 1.5, n), start="1981-01")
+    ds["eto"] = (ds["precip"].dims, rng.uniform(3, 6, ds["precip"].shape))
+    ds["eto"].attrs["units"] = "mm/day"
+    out = _run(mod, tmp_path, ds, "-v", "precip", "--pet", "eto", "--window", "3")
+    spei = out["precip_spei"]
+    assert spei.attrs["distribution"] == "log-logistic"
+    assert spei.attrs["standardized_variable"] == "precip - eto"
+    assert "L-moments" in out.attrs["standardized_index_method"]
+    # Same as standardizing P - ETo directly with the log-logistic fit.
+    direct = ds[["precip"]].copy()
+    direct["precip"] = (ds["precip"] - ds["eto"]).assign_attrs(units="mm day-1")
+    ref = _run(mod, tmp_path / "d", direct, "--distribution", "log-logistic", "--window", "3")
+    np.testing.assert_allclose(spei.values, ref["precip_spi"].values)
+    assert float(spei.std()) == pytest.approx(1, abs=0.1)
+
+
+def test_spei_with_separate_pet_zarr_and_mid_month_labels(mod, tmp_path):
+    rng = np.random.default_rng(3)
+    n = 12 * 30
+    ds = _monthly(rng.gamma(2.0, 1.5, n), start="1991-01")
+    pet = _monthly(rng.uniform(3, 6, n), start="1991-01").rename(precip="eto")
+    pet = pet.assign_coords(time=pet["time"] + np.timedelta64(14, "D"))
+    pet_path = write_zarr(pet, tmp_path / "pet.zarr")
+    out = _run(mod, tmp_path, ds, "--pet", "eto", "--pet-input", str(pet_path))
+    assert out["precip_spei"].sizes["time"] == n
+    assert np.isfinite(out["precip_spei"].values).all()
+
+
+def test_pet_input_without_pet_and_gamma_on_balance_exit_2(mod, tmp_path):
+    ds = _monthly(np.arange(1, 12 * 25 + 1, dtype=float))
+    ds["eto"] = ds["precip"] * 0 + 400.0
+    with pytest.raises(SystemExit) as exc:
+        _run(mod, tmp_path, ds, "--pet-input", str(write_zarr(ds, tmp_path / "p.zarr")))
+    assert exc.value.code == 2
+    with pytest.raises(SystemExit) as exc:
+        _run(mod, tmp_path / "g", ds, "-v", "precip", "--pet", "eto", "--distribution", "gamma")
+    assert exc.value.code == 2
