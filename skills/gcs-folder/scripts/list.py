@@ -19,7 +19,7 @@ import warnings
 from weather_skills_core import DataError, UsageError, weather_skill
 
 # Auto-populated by the version-bump CI workflow. Do not edit manually.
-_SKILL_VERSION = "0.0.2"
+_SKILL_VERSION = "0.0.3"
 
 # Secrets holding a key JSON, checked in this order: a service account (the name runners
 # store the shared key under), then a personal login.
