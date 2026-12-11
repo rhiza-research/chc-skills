@@ -25,7 +25,8 @@ CHIRTS-GEFS Tmax forecast. Built on
 | [`index-classify`](skills/index-classify/) | Classify the years of any monthly climate index (SIOD, RONI, DMI) as positive / negative / neutral and weak to very strong, from a peak season (e.g. DJF), runs of months beyond a threshold, or reference terciles; prints a table, years or JSON. Reproduces `enso-classify` on RONI |
 | [`enso-classify`](skills/enso-classify/) | El Niño / La Niña / neutral and weak–very strong for every ENSO year from RONI (five-season rule, plus DJF-only phase); prints years for composites |
 | [`analog-composite`](skills/analog-composite/) | Composite of a seasonal field over analog years: anomaly, percent of average, tercile/quintile frequencies, Wilcoxon and detrended-bootstrap p values |
-| [`standardized-index`](skills/standardized-index/) | Non-parametric SPI / SPEI (Gringorten) from a monthly Zarr, any accumulation window and reference period |
+| [`standardized-index`](skills/standardized-index/) | SPI / SPEI from a monthly Zarr, any accumulation window and reference period: non-parametric (Gringorten), gamma SPI (McKee), or log-logistic SPEI on P − PET (`--pet`) |
+| [`eto-fetch`](skills/eto-fetch/) | Fetch NOAA PSL (Hobbins) daily reference ET: short-grass `eto` and tall-alfalfa `etr` (ASCE Penman-Monteith), MERRA-2-forced 0.5° × 0.625° from 1980 or 0.125° over land, or NCEP-forced `etr` (more recent), for a box and date range. No credentials |
 | [`smoothed-dry-spell`](skills/smoothed-dry-spell/) | Days in 10-day-smoothed dry spells after CHC onset, per season, from daily rainfall |
 | [`analog-years`](skills/analog-years/) | Analog years for a `--date` (stub: 2026 → 1982, 1994, 1997, 2006, 2015, 2019, 2023; other years error) |
 | [`mjo-forecast-fetch`](skills/mjo-forecast-fetch/) | Fetch the latest CPC CLIVAR MJO Wheeler–Hendon phase-space PNG (GEFS, CFS, CMC, JMA, ECMWF 15-day, ECMWF 46-day extended range, BoM) |

@@ -33,6 +33,7 @@ dev = [
     "shapely>=2",
     "certifi",
     "h5py>=3.16.0",
+    "h5netcdf",
 ]
 
 [tool.uv.sources]
