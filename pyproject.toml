@@ -20,6 +20,7 @@ dev = [
     "xarray",
     "zarr",
     "cftime",
+    "dask",
     "netcdf4",
     "weather-skills-core>=0.4.0",
     "fsspec",
