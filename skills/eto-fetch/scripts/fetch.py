@@ -213,9 +213,7 @@ def _fetch_day(product, var, day, bbox):
     default="merra2",
     help="merra2 (0.5x0.625 deg, default), merra2-fine (0.125 deg land) or ncep (etr only).",
 )
-@weather_skill.argument(
-    "--workers", type=int, default=6, help="Concurrent downloads. Default: 6."
-)
+@weather_skill.argument("--workers", type=int, default=6, help="Concurrent downloads. Default: 6.")
 @weather_skill.argument(
     "--probe-latest",
     nargs="?",
