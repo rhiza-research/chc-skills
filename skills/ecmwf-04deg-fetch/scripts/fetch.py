@@ -13,7 +13,7 @@
 #   "zarr>=3",
 # ]
 # ///
-"""Fetch a CHC 0.4 degree ECMWF daily precipitation ensemble from the Sheerwater datalake."""
+"""Fetch one CHC 0.4 degree ECMWF daily precipitation ensemble from the private Sheerwater archive as a weather-skills Zarr."""
 
 # Source-to-output transform declaration (everything else passes through):
 # - Dims: CHC's `M`, `L`, `Y`, `X` -> `number`, `step`, `latitude`, `longitude`.
@@ -384,9 +384,9 @@ def _to_forecast(raw, init, n_leads):
     ),
 )
 def fetch(date, bbox, variable, max_lead, probe_latest, list_inits, **kwargs):
-    """Fetch one CHC 0.4 degree ECMWF daily precipitation ensemble (101 members, 46 lead
-    days, 60S-60N) from the private archive gs://sheerwater-datalake/ecmwf-0_4/forecast/
-    as a weather-skills forecast Zarr. Reads only the chunks inside --bbox."""
+    """Fetch one CHC 0.4 degree ECMWF daily precipitation ensemble from the private Sheerwater archive as a weather-skills Zarr."""
+    # 101 members, 46 lead days, 60S-60N, from gs://sheerwater-datalake/ecmwf-0_4/forecast/.
+    # Reads only the chunks inside --bbox.
     if probe_latest is not None:
         init, _ = _latest_init()
         print(init.isoformat())

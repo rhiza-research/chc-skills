@@ -16,7 +16,7 @@
 #   "xarray",
 # ]
 # ///
-"""Fetch the DWD ICON-EPS global ensemble from DWD open data as a weather-skills Zarr."""
+"""Fetch the DWD ICON-EPS global ensemble (40 members) on a regular lat/lon grid as a weather-skills Zarr, from the africa-forecasting-data archive or DWD open data."""
 
 # Sources: the public gs://africa-forecasting-data archive, written daily by the
 # ECMWF-S2S4AFRICA pipeline (download_icon_eps.py: 00 UTC runs over Africa, linear onto
@@ -654,10 +654,9 @@ def fetch(
     probe_latest,
     **kwargs,
 ):
-    """Fetch the DWD ICON-EPS global ensemble (40 members), regridded from its triangular
-    grid onto a regular lat/lon grid, as a weather-skills Zarr: from the
-    gs://africa-forecasting-data archive of past 00 UTC runs over Africa when it holds the
-    request, else from DWD open data."""
+    """Fetch the DWD ICON-EPS global ensemble (40 members) on a regular lat/lon grid as a weather-skills Zarr, from the africa-forecasting-data archive or DWD open data."""
+    # Regridded from ICON's triangular grid. Reads the gs://africa-forecasting-data
+    # archive of past 00 UTC runs over Africa when it holds the request, else DWD.
     names = _resolve_variables(variable)
     folder0 = VARIABLES[names[0]]
 
