@@ -1,6 +1,6 @@
 # SubC MME global archive
 
-Source: the CHC SubC archive, `https://data.chc.ucsb.edu/experimental/SubC/`.
+Source: the CHC SubC archive, `https://data.chc.ucsb.edu/experimental/SubC/`. The skill verifies it against certifi's CA bundle, because some Windows trust stores reject its Let's Encrypt chain as expired.
 
 Fallback for a file the origin does not serve: the public GCS mirror of the
 older flat archive,
