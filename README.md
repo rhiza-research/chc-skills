@@ -106,7 +106,7 @@ uv run skills/quantile/scripts/quantile.py -i /tmp/fc_d5-18.zarr --dim number -q
 uv run skills/efi-sot/scripts/efi_sot.py -i /tmp/fc_d5-18.zarr --climate /tmp/clim_d5-18.zarr -o /tmp/efi.zarr
 
 # Percent of normal
-uv run skills/arithmetic/scripts/arithmetic.py -i /tmp/fc_mean.zarr -i /tmp/clim_mean.zarr --op divide --units % -o /tmp/pct_normal.zarr
+uv run skills/arithmetic/scripts/arithmetic.py -i /tmp/fc_mean.zarr -i /tmp/clim_mean.zarr --op divide --units % --quantity "rainfall as percent of normal" -o /tmp/pct_normal.zarr
 ```
 
 If anomalies are not already in the input, compute them first (a climatology

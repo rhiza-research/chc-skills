@@ -201,9 +201,13 @@ weather-skills transforms and plotters when those are available (for example
   - **`quantile`** takes percentiles/terciles/deciles over any dims (`--dim number`, or
     `--dim year --dim number` for a climate). Use it for ensemble percentiles or tercile edges;
     `exceedance-probability` is the share above a fixed threshold.
-  - **`arithmetic`** is `difference` generalized: `--op add|subtract|multiply|divide` with a second
-    Zarr or a `--constant` (`7 day`, `0.5`), with pint units. Percent of normal: `--op divide
-    --units %` against a climatology mean.
+  - **`arithmetic`** (`--op add|subtract|multiply|divide`, a second Zarr or a `--constant`, pint
+    units, a required `--quantity` naming the result) is a last resort, not a calculator. Use the
+    skill that names the step when one exists (`difference`, `unit-convert`,
+    `standardize-anomaly`, `accumulate`, `summarize-dim`, `clip-values`, `indicator`), so the
+    provenance stays readable. Good uses: percent of normal (`--op divide --units %` against a
+    climatology mean), a weight, rate × duration, `100 % − above − below`. If an answer needs
+    more than two `arithmetic` calls, stop and tell the user which derived quantity is missing.
   - **`efi-sot`** needs a forecast ensemble and a model climate for the same quantity, window,
     leads and grid: run the same `accumulate` call on both. The climate is reforecast samples
     (`planette-reforecast-fetch`, or observations laid on the forecast's leads with

@@ -11,6 +11,7 @@
 """Add, subtract, multiply or divide Zarrs cell by cell, optionally with a constant."""
 
 from weather_skills_core import Dataset, UsageError, weather_skill
+from weather_skills_core.decorator import INPUT_PATH_ATTR
 from weather_skills_core.standard_utils import ensure_normalized_longitude
 from weather_skills_core.units import (
     AGGREGATION_PERIOD_ATTR,
@@ -23,7 +24,33 @@ from weather_skills_core.units import (
 _SKILL_VERSION = "0.0.0"
 
 _WIDEN = {1: "int16", 2: "int32", 4: "int64"}
-_LABEL = {"add": "sum", "subtract": "difference", "multiply": "product", "divide": "ratio"}
+# --quantity must say what the result is; these say only how it was made.
+_VAGUE = {
+    "result",
+    "output",
+    "out",
+    "sum",
+    "difference",
+    "diff",
+    "product",
+    "ratio",
+    "quotient",
+    "scaled",
+    "value",
+    "values",
+    "data",
+    "tmp",
+    "temp",
+    "test",
+    "x",
+    "y",
+    "a",
+    "b",
+}
+# Bare numbers that are unit conversions, not weights or durations: unit-convert does these
+# and records the units it converted between.
+_CONVERSION_FACTORS = {1000.0, 0.001, 100.0, 0.01, 86400.0, 3600.0, 24.0, 25.4}
+_KELVIN_OFFSET = 273.15
 
 
 def _widen(da, np):
@@ -33,6 +60,61 @@ def _widen(da, np):
     if da.dtype.kind == "u":
         return da.astype(getattr(np, _WIDEN.get(da.dtype.itemsize, "int64")))
     return da
+
+
+def _name(i, d):
+    """'input 2 (b.zarr)': the core records each input's path as given on the command line."""
+    path = d.attrs.get(INPUT_PATH_ATTR)
+    return f"input {i + 1} ({path})" if path else f"input {i + 1}"
+
+
+def _show_units(da):
+    units = da.pint.units
+    if units is None:
+        return "no units"
+    short = format(units, "~")
+    return f"{short or 1} (dimensionless)" if units.dimensionless else short
+
+
+def _check_dedicated(op, inputs, const, constant, constant_first):
+    """Refuse calls another skill does by name, so provenance names the operation."""
+    if const is None and len(inputs) == 2 and op == "subtract":
+        raise UsageError(
+            "A - B of two Zarrs is the difference skill: run difference -i A -i B, so the "
+            "history says difference. arithmetic subtract is for a constant or more than two "
+            "operands (100 % - above - below)"
+        )
+    if const is None:
+        return
+    # Inputs arrive quantified: units live on .pint, not in attrs.
+    has_units = any(
+        d[v].pint.units is not None or d[v].attrs.get("units") for d in inputs for v in d.data_vars
+    )
+    if not has_units:
+        return
+    bare = str(const.units) == "dimensionless"  # pint's .unitless is True for mm/m and %
+    if const.dimensionless and not bare and const.units != ureg.percent:
+        raise UsageError(
+            f"--constant {constant!r} is a unit conversion factor. Convert units with "
+            "unit-convert (or --units on the step that needs them), not by arithmetic"
+        )
+    if not bare:
+        return
+    magnitude = abs(float(const.magnitude))
+    if op in ("add", "subtract") and abs(magnitude - _KELVIN_OFFSET) < 1e-6:
+        raise UsageError(
+            f"--constant {constant!r} looks like a Kelvin/Celsius offset. Convert temperature "
+            "with unit-convert --to degree_Celsius (or K)"
+        )
+    if op in ("multiply", "divide") and any(
+        abs(magnitude - f) <= 1e-9 * f for f in _CONVERSION_FACTORS
+    ):
+        raise UsageError(
+            f"--constant {constant!r} with --op {op} looks like a unit conversion (m to mm, "
+            "per second to per day, fraction to %). Use unit-convert so the units change with "
+            "the values. If it really is a weight or a count, give it units that say so "
+            "(e.g. '24 hour', '100 %')"
+        )
 
 
 def _parse_constant(text):
@@ -69,9 +151,15 @@ def _parse_constant(text):
     action="store_true",
     help="Put --constant before the inputs: VALUE op A op B ... (e.g. 100 %% - above - below).",
 )
+@weather_skill.argument(
+    "--quantity",
+    required=True,
+    help="What the result is, in words ('week-2 rainfall as percent of normal', 'near-normal "
+    "tercile probability'). Becomes long_name and is kept in the processing history.",
+)
 @weather_skill.argument("--variable", "-v", action="append")
 @weather_skill.argument("--units", help="Convert the result to these units (e.g. 'mm', '%%').")
-def arithmetic(ds, op, constant, constant_first, variable, units, **kwargs):
+def arithmetic(ds, op, constant, constant_first, quantity, variable, units, **kwargs):
     """Add, subtract, multiply or divide Zarrs cell by cell, optionally with a constant."""
     import numpy as np
     import pint
@@ -87,23 +175,42 @@ def arithmetic(ds, op, constant, constant_first, variable, units, **kwargs):
         raise UsageError(f"pass at least two --input paths, or one with --constant (got {len(ds)})")
     if constant_first and constant is None:
         raise UsageError("--constant-first needs --constant")
+    quantity = " ".join(str(quantity).split())
+    if len(quantity) < 3 or quantity.lower() in _VAGUE:
+        raise UsageError(
+            f"--quantity {quantity!r} does not say what the result is. Name the quantity, "
+            "e.g. 'week-2 rainfall as percent of normal'"
+        )
     inputs = [ensure_normalized_longitude(d) for d in ds]
     ds_a = inputs[0]
     const = _parse_constant(constant) if constant is not None else None
+    _check_dedicated(op, inputs, const, constant, constant_first)
     if const is not None and op == "divide" and not constant_first and float(const.magnitude) == 0:
-        raise UsageError("--constant 0 with --op divide")
+        raise UsageError(
+            "--constant 0 with --op divide would make every cell infinite. If the 0 is a weight "
+            "or a sum of weights, the input carries no weight: leave it out of the blend instead "
+            "of dividing it"
+        )
 
     pool = [v for v in ds_a.data_vars if all(v in d.data_vars for d in inputs[1:])]
     vars_ = list(dict.fromkeys(variable)) if variable else pool
     if not vars_:
-        listing = ", ".join(f"{list(d.data_vars)}" for d in inputs)
+        listing = "; ".join(f"{_name(i, d)}: {list(d.data_vars)}" for i, d in enumerate(inputs))
         raise UsageError(
             f"inputs share no data variable ({listing}); rename them to match first (rename skill)"
         )
     for v in vars_:
         if v not in pool:
-            where = "the input" if len(inputs) == 1 else "every input"
-            raise UsageError(f"--variable {v!r} must be in {where}")
+            lacking = ", ".join(_name(i, d) for i, d in enumerate(inputs) if v not in d.data_vars)
+            raise UsageError(f"--variable {v!r} is not in {lacking}")
+
+    def _operands(v):
+        """Every operand with its units, for errors that must say which input to fix."""
+        parts = [f"{_name(i, d)}: {_show_units(d[v])}" for i, d in enumerate(inputs)]
+        if const is not None:
+            text = f"--constant {constant!r}"
+            parts.insert(0, text) if constant_first else parts.append(text)
+        return "; ".join(parts)
 
     def _apply(x, y, v):
         try:
@@ -115,9 +222,12 @@ def arithmetic(ds, op, constant, constant_first, variable, units, **kwargs):
                 return x * y
             return x / y
         except unit_errors as exc:
-            raise UsageError(f"{v!r}: units do not allow {op}: {exc}") from None
+            raise UsageError(
+                f"{v!r}: units do not allow {op} ({_operands(v)}): {exc}. Convert the odd one "
+                "out with unit-convert, or check the step that made it"
+            ) from None
         except ValueError as exc:  # unlabeled dims of different sizes
-            raise UsageError(f"{v!r}: cannot align the inputs: {exc}") from None
+            raise UsageError(f"{v!r}: cannot align the inputs ({_operands(v)}): {exc}") from None
 
     out = {}
     for v in vars_:
@@ -128,7 +238,7 @@ def arithmetic(ds, op, constant, constant_first, variable, units, **kwargs):
             only_b = [d for d in b.dims if d not in seen]
             if only_a and only_b:
                 raise UsageError(
-                    f"{v!r}: input {i} has dims {only_b} the earlier inputs lack, and they have "
+                    f"{v!r}: {_name(i - 1, inputs[i - 1])} has dims {only_b} the earlier inputs lack, and they have "
                     f"{only_a} it lacks; broadcasting would pair every label with every other. "
                     "Put them on the same axis first (e.g. step-to-time)"
                 )
@@ -166,11 +276,21 @@ def arithmetic(ds, op, constant, constant_first, variable, units, **kwargs):
             raise UsageError(f"{v!r}: unexpected result type {type(res).__name__}")
 
         res_units = res.pint.units
+        a_units = ds_a[v].pint.units
         if res_units is not None:
             # K - K is a temperature difference, not an absolute temperature.
             if op == "subtract" and res_units.dimensionality == "[temperature]":
                 if "delta_" not in str(res_units):
                     res = res.pint.to("delta_degC")
+            elif (
+                a_units is not None
+                and not a_units.dimensionless  # % and 1 keep their own scale rules below
+                and res_units != a_units
+                and res_units.dimensionality == a_units.dimensionality
+            ):
+                # Still A's kind of quantity (mm * 40 %, mm + m): keep A's units, so a
+                # weighted copy concatenates with the unweighted inputs.
+                res = res.pint.to(a_units)
             elif res_units.dimensionless and res_units != ureg.percent:
                 # % + % stays %; mixed scales (mm / m, 1 / %) collapse to 1.
                 res = res.pint.to("dimensionless")
@@ -186,7 +306,6 @@ def arithmetic(ds, op, constant, constant_first, variable, units, **kwargs):
 
         attrs = dict(ds_a[v].attrs)
         attrs.pop("units", None)
-        a_units = ds_a[v].pint.units
         new_units = res.pint.units
         same_kind = (a_units is None and new_units is None) or (
             a_units is not None
@@ -197,11 +316,7 @@ def arithmetic(ds, op, constant, constant_first, variable, units, **kwargs):
             # A ratio or product is not the input quantity: its CF names would mislead.
             for key in ("standard_name", "GRIB_name", "short_name", "cell_methods"):
                 attrs.pop(key, None)
-        scaled = const is not None and len(inputs) == 1 and op in ("multiply", "divide")
-        label = "scaled" if scaled and not constant_first else _LABEL[op]
-        long_name = str(attrs.get("long_name") or v)
-        if label not in long_name.lower():
-            attrs["long_name"] = f"{long_name} {label}"
+        attrs["long_name"] = quantity
         res.attrs = attrs
         if new_units is not None and new_units.dimensionless:
             res = res.pint.dequantify()
