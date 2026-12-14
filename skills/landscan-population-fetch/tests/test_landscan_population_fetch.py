@@ -317,3 +317,9 @@ def test_grid_argument_errors(tmp_path, mod, capsys):
             fetch(mod, src, tmp_path / "o.zarr", *argv)
         assert exc.value.code == 2
         assert needle in capsys.readouterr().err
+
+
+def test_probe_latest_prints_none_without_output(mod, capsys):
+    # A static map has no latest date; the probe needs no -o and writes nothing.
+    assert run_skill(mod.fetch, "--probe-latest") is None
+    assert capsys.readouterr().out.strip() == "none"
