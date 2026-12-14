@@ -20,14 +20,19 @@ def _pair(tmp_path, a=6.0, b=2.0, units_b="mm"):
     return write_zarr(da, tmp_path / "a.zarr"), write_zarr(db, tmp_path / "b.zarr")
 
 
+Q = ("--quantity", "test quantity")
+
+
 def _run(mod, out, *args):
+    if "--quantity" not in args:
+        args = (*args, *Q)
     run_skill(mod.arithmetic, "-o", str(out), *args)
     return xr.open_zarr(out)
 
 
 @pytest.mark.parametrize(
     "op,value,units",
-    [("add", 8.0, "mm"), ("subtract", 4.0, "mm"), ("multiply", 12.0, "mm2"), ("divide", 3.0, "1")],
+    [("add", 8.0, "mm"), ("multiply", 12.0, "mm2"), ("divide", 3.0, "1")],
 )
 def test_two_inputs(mod, tmp_path, op, value, units):
     a, b = _pair(tmp_path)
@@ -36,14 +41,36 @@ def test_two_inputs(mod, tmp_path, op, value, units):
     assert res["tp"].attrs["units"] == units
 
 
+def _totals(tmp_path, period_a, period_b):
+    paths = []
+    for name, period, fill in (("a", period_a, 6.0), ("b", period_b, 2.0)):
+        ds = make_forecast(n_step=2, fill=fill)
+        ds["tp"].attrs.update(units="mm", aggregation_period=period)
+        paths.append(str(write_zarr(ds, tmp_path / f"{name}.zarr")))
+    return paths
+
+
+@pytest.mark.parametrize("period_b", ["7 day", "1 week"])
+def test_add_forecast_totals_same_period(mod, tmp_path, period_b):
+    a, b = _totals(tmp_path, "7 day", period_b)
+    res = _run(mod, tmp_path / "o.zarr", "-i", a, "-i", b, "--op", "add")
+    np.testing.assert_allclose(res["tp"].values, 8.0)
+
+
+def test_add_forecast_totals_different_periods_refused(mod, tmp_path):
+    a, b = _totals(tmp_path, "7 day", "1 day")
+    with pytest.raises(SystemExit) as exc:
+        _run(mod, tmp_path / "o.zarr", "-i", a, "-i", b, "--op", "add")
+    assert exc.value.code == 2
+
+
 def test_ratio_attrs_and_percent(mod, tmp_path):
     a, b = _pair(tmp_path, a=3.0, b=4.0)
-    res = _run(
-        mod, tmp_path / "o.zarr", "-i", str(a), "-i", str(b), "--op", "divide", "--units", "%"
-    )
+    args = ("-i", str(a), "-i", str(b), "--op", "divide", "--units", "%")
+    res = _run(mod, tmp_path / "o.zarr", *args, "--quantity", "rainfall  percent of normal")
     np.testing.assert_allclose(res["tp"].values, 75.0)
     assert res["tp"].attrs["units"] == "%"
-    assert res["tp"].attrs["long_name"] == "Total precipitation ratio"
+    assert res["tp"].attrs["long_name"] == "rainfall percent of normal"
     assert "standard_name" not in res["tp"].attrs
 
 
@@ -60,7 +87,7 @@ def test_constant_rate_times_duration(mod, tmp_path):
     np.testing.assert_allclose(res["precip"].values, 14.0)
     assert res["precip"].attrs["units"] == "mm"
     scaled = _run(mod, tmp_path / "s.zarr", "-i", str(inp), "--op", "multiply", "--constant", "0.5")
-    assert scaled["precip"].attrs["long_name"].endswith("scaled")
+    assert scaled["precip"].attrs["long_name"] == "test quantity"
     assert scaled["precip"].attrs["standard_name"] == "lwe_precipitation_rate"
 
 
@@ -70,15 +97,12 @@ def test_divide_by_zero_is_nan(mod, tmp_path):
     assert np.isnan(res["tp"].values).all()
 
 
-def test_temperature_difference_is_delta(mod, tmp_path):
+def test_absolute_temperatures_cannot_be_added(mod, tmp_path):
     ta = make_gridded(n_time=2, name="t2m", fill=25.0)
     tb = make_gridded(n_time=2, name="t2m", fill=20.0)
     for ds in (ta, tb):
         ds["t2m"].attrs = {"units": "degree_Celsius", "standard_name": "air_temperature"}
     a, b = write_zarr(ta, tmp_path / "ta.zarr"), write_zarr(tb, tmp_path / "tb.zarr")
-    res = _run(mod, tmp_path / "o.zarr", "-i", str(a), "-i", str(b), "--op", "subtract")
-    np.testing.assert_allclose(res["t2m"].values, 5.0)
-    assert "delta" in res["t2m"].attrs["units"].lower() or res["t2m"].attrs["units"] == "K"
     with pytest.raises(SystemExit) as exc:
         _run(mod, tmp_path / "x.zarr", "-i", str(a), "-i", str(b), "--op", "add")
     assert exc.value.code == 2
@@ -176,3 +200,92 @@ def test_constant_first_needs_constant(mod, tmp_path):
             mod, tmp_path / "o.zarr", "-i", str(a), "-i", str(b), "--op", "add", "--constant-first"
         )
     assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("constant,value", [("0.4", 2.4), ("40 %", 2.4), ("2", 12.0)])
+def test_constant_multiply_keeps_units(mod, tmp_path, constant, value):
+    # A weighted model must keep mm so it concatenates with the other models.
+    a = write_zarr(make_forecast(n_step=2, fill=6.0), tmp_path / "a.zarr")
+    res = _run(mod, tmp_path / "o.zarr", "-i", str(a), "--op", "multiply", "--constant", constant)
+    np.testing.assert_allclose(res["tp"].values, value)
+    assert res["tp"].attrs["units"] == "mm"
+
+
+def test_unit_error_names_each_input(mod, tmp_path, capsys):
+    a, b = _pair(tmp_path, units_b="K")
+    with pytest.raises(SystemExit) as exc:
+        _run(mod, tmp_path / "o.zarr", "-i", str(a), "-i", str(b), "--op", "add")
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert f"input 1 ({a}): mm" in err
+    assert f"input 2 ({b}): K" in err
+
+
+def test_divide_by_constant_zero_says_what_to_do(mod, tmp_path, capsys):
+    a = write_zarr(make_forecast(n_step=2), tmp_path / "a.zarr")
+    with pytest.raises(SystemExit) as exc:
+        _run(mod, tmp_path / "o.zarr", "-i", str(a), "--op", "divide", "--constant", "0")
+    assert exc.value.code == 2
+    assert "leave it out" in capsys.readouterr().err
+
+
+def test_two_input_subtract_points_to_difference(mod, tmp_path, capsys):
+    a, b = _pair(tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        _run(mod, tmp_path / "o.zarr", "-i", str(a), "-i", str(b), "--op", "subtract")
+    assert exc.value.code == 2
+    assert "difference" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "op,constant",
+    [
+        ("multiply", "1000"),
+        ("divide", "86400"),
+        ("multiply", "100"),
+        ("multiply", "1000 mm/m"),
+        ("subtract", "273.15"),
+    ],
+)
+def test_unit_conversions_point_to_unit_convert(mod, tmp_path, capsys, op, constant):
+    a = write_zarr(make_forecast(n_step=2), tmp_path / "a.zarr")
+    with pytest.raises(SystemExit) as exc:
+        _run(mod, tmp_path / "o.zarr", "-i", str(a), "--op", op, "--constant", constant)
+    assert exc.value.code == 2
+    assert "unit-convert" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("quantity", ["", "  ", "ratio", "Result", "x"])
+def test_quantity_must_name_the_result(mod, tmp_path, quantity):
+    a, b = _pair(tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        _run(
+            mod,
+            tmp_path / "o.zarr",
+            "-i",
+            str(a),
+            "-i",
+            str(b),
+            "--op",
+            "add",
+            "--quantity",
+            quantity,
+        )
+    assert exc.value.code == 2
+
+
+def test_quantity_is_in_history(mod, tmp_path):
+    a, b = _pair(tmp_path)
+    res = _run(
+        mod,
+        tmp_path / "o.zarr",
+        "-i",
+        str(a),
+        "-i",
+        str(b),
+        "--op",
+        "add",
+        "--quantity",
+        "combined model rainfall",
+    )
+    assert "combined model rainfall" in str(res.attrs.get("weather_skills_history"))
