@@ -50,7 +50,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --probe-latest [ID]
 - `precip_downscaled_daily_members` is stored one chunk per member, so `--bbox` cuts memory and output size but not the download. The full grid for 101 members and 42 days took ~90 s and peaked at ~11 GB of memory; a 3° × 2° box took ~45 s and ~2 GB.
 - `precip_downscaled_daily_members` splits each member's weekly downscaled total into days with that member's coarse ECMWF daily profile: weekly totals carry the downscaling, day-to-day timing is as coarse as the native forecast. Inits built from the 1.5° run (e.g. 2026-11-18) hold some negative days (down to -2.5 mm there), passed through unchanged.
 - Downscaled cell centres can sit half a cell off CHIRPS; align grids before a cell-by-cell comparison.
-- A `--date` folder without the product exits 1.
+- A `--date` folder without the product exits 1 and lists the nearest init folders that have it (up to 6, from the 40 folders nearest the date). Pick one of those rather than trying other dates.
 
 ### Example
 ```bash
