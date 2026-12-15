@@ -27,14 +27,14 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py [--product 7day|daily|full] --probe-
 - `--date` — run start date, as in the archive filename. Required unless probing.
 - `--product` — `7day` (default): the long run, 7 days (57 steps) until April 2026, 8 days (65 steps) after. `daily`: the 3-day run (26 steps). `full`: a run kept as the whole WRF output file, `full_wrf/wrf_full_YYYYMMDD.nc` (only some dates; `--probe-latest` gives the newest).
 - `--bbox` — `N/W/S/E`. Default: the whole WRF domain (5.6°S–6.2°N, 32.7–43.1°E).
-- `--variable`, `-v` — `tp` (total precipitation) or `t2m` (2 m temperature); with `full`, also any WRF field by its name in the file (`u10`, `v10`, `psfc`, `q2`, `swdown`, `olr`, `u`, `qvapor`, ...). Repeatable. Default: all. An unknown name errors with the list of fields.
+- `--variable`, `-v` — `precip` (total precipitation; `tp` is accepted) or `t2m` (2 m temperature); with `full`, also any WRF field by its name in the file (`u10`, `v10`, `psfc`, `q2`, `swdown`, `olr`, `u`, `qvapor`, ...). Repeatable. Default: all. An unknown name errors with the list of fields.
 - `--root` — `gs://` prefix or local folder holding `7_day/`, `Daily_Data/` and `full_wrf/`. Default: `gs://sheerwater-datalake/kmsa-wrf`.
 - `--probe-latest` — print the latest run start date for `--product` (or `none`) and exit, no `-o`.
 - `--output`, `-o` — output Zarr.
 
 ### Output
 - Dims `(step, latitude, longitude)`, 3-hourly `step` from 0, scalar `time` = run start: 06Z for `7day`, 03Z for `daily`.
-- `tp` is a `mm day-1` rate per 3-hour step, de-accumulated from WRF's running total (`rainc` + `rainnc`); `step = 0` is the first 3 hours. Do not run deaccumulate after this skill.
+- `precip` is a `mm day-1` rate per 3-hour step, de-accumulated from WRF's running total (`rainc` + `rainnc`); `step = 0` is the first 3 hours. Do not run deaccumulate after this skill.
 - `t2m` is instantaneous 2 m temperature in `degree_Celsius`, on the same `step` labels (the value at each step's start).
 - With `full`, every other WRF field is passed through as in the file: WRF name, units only in `long_name` (e.g. `U at 10 M (m s-1)`), extra dims `lev` (size 1), `lev_2` (19 model levels) or `lev_3` (4 soil layers), the value at each step's start. Accumulated fields such as `rainc` and `rainnc` stay running totals; use `tp` for rain rates.
 - stderr gives the run start and how far it reaches.
@@ -48,7 +48,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py [--product 7day|daily|full] --probe-
 
 ### Example
 ```bash
-uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --date 2026-10-13 --bbox 1/36/-3/38 -v tp -o wrf_7day_nairobi.zarr
+uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --date 2026-10-13 --bbox 1/36/-3/38 -v precip -o wrf_7day_nairobi.zarr
 ```
 Writes 3-hourly rain rates around Nairobi from the 2026-10-13 06Z 7-day run.
 

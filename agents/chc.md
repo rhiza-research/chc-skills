@@ -131,7 +131,7 @@ weather-skills transforms and plotters when those are available (for example
 - **`kmsa-wrf-fetch`** reads one KMSA WRF run (`--product 7day|daily|full`,
   3-hourly steps, ~0.036° Kenya grid) from the private Sheerwater bucket.
   It needs Google Cloud credentials, and KMSA WRF output is private: never
-  share or publish it. `tp` is already a de-accumulated `mm day-1` rate, so do
+  share or publish it. `precip` is already a de-accumulated `mm day-1` rate, so do
   not run `deaccumulate` on it.
 - **`ensemble-blend`** pools several model ensembles into one grand ensemble
   with blend weights per model (and per week, in the `{"week1": {...}}` format).
