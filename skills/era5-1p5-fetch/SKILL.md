@@ -7,7 +7,7 @@ allowed-tools: Bash(uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py *)
 metadata:
   catalog-group: fetchers
   variables:
-    - total_precipitation_24hr
+    - precip
     - mean_top_net_long_wave_radiation_flux
     - total_column_water
     - sea_surface_temperature
@@ -32,7 +32,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --probe-latest
 ```
 
 ### Arguments
-- `--variable`, `-v` — WeatherBench2 name or alias; repeat for several. Required. Aliases: `tp` (`total_precipitation_24hr`), `olr` (`mean_top_net_long_wave_radiation_flux`), `tcw` (`total_column_water`), `tcwv`, `sst`, `t2m`, `d2m`, `u10`, `v10`, `msl`, `sp`, `swvl1`, and the pressure-level fields `u`, `v`, `w`, `q`, `t`, `z`. Append `_max` or `_min` (`t2m_max`) for the daily maximum or minimum. An unknown name exits 2 and lists the aliases and names.
+- `--variable`, `-v` — WeatherBench2 name or alias; repeat for several. Required. Aliases: `precip` or `tp` (`total_precipitation_24hr`, written as `precip`), `olr` (`mean_top_net_long_wave_radiation_flux`), `tcw` (`total_column_water`), `tcwv`, `sst`, `t2m`, `d2m`, `u10`, `v10`, `msl`, `sp`, `swvl1`, and the pressure-level fields `u`, `v`, `w`, `q`, `t`, `z`. Append `_max` or `_min` (`t2m_max`) for the daily maximum or minimum. An unknown name exits 2 and lists the aliases and names.
 - `--start-time`, `--end-time` — one inclusive date range.
 - `--window` — an inclusive date range `START/END`; repeat for several. Combines with `--start-time`/`--end-time`.
 - `--years` — repeat every window in each of these years, keeping its month, day and length: ranges and lists, e.g. `1981-2022` or `1997,2015`. The window's own year is ignored; a window crossing the new year (`2020-12-15/2021-01-15`) keeps crossing it. A Feb 29 start becomes Feb 28 outside leap years.
@@ -46,7 +46,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --probe-latest
 ### Output
 - Dims `(time, latitude, longitude)`, plus `level` (hPa) for pressure-level fields. Daily `time` at 00 UTC; latitude ascending (−90..90), longitude `[-180, 180)` ascending, 1.5° cell centres, the grid of `dynamical-fetch`'s `ecmwf-ifs-ens-forecast-46-day-daily-1-5-degree` and `planette-reforecast-fetch`.
 - Each day is the mean of the 24 hourly ERA5 fields valid 00..23 UTC (`cell_methods: time: mean`); `_max` / `_min` are their maximum / minimum. Hourly-mean fluxes such as OLR are the hours ending 00..23 UTC, one hour earlier than a forecast's 00–24 UTC daily mean.
-- `total_precipitation_24hr` is the day's 00–24 UTC total, written as a `mm day-1` rate (`standard_name` `lwe_precipitation_rate`), so the value is that day's millimetres. It has no `_max` / `_min`.
+- `precip` (WeatherBench2's `total_precipitation_24hr`) is the day's 00–24 UTC total, written as a `mm day-1` rate (`standard_name` `lwe_precipitation_rate`), so the value is that day's millimetres. It has no `_max` / `_min`.
 - Fields in `K` become `degree_Celsius`; `mean_sea_level_pressure` and `surface_pressure` become `hPa`. Other fields keep ERA5 units (`kg m-2`, `m s-1`, `kg kg-1`, `m2 s-2`, `W m-2`, ...) and signs: `mean_top_net_long_wave_radiation_flux` is net downward (negative), so OLR is its negative. ERA5's `total_column_water` matches the forecast's `total_column_water_atmosphere`.
 - float32. `data_interval` `1 day`. Global attrs `weather_skills_source = weatherbench2-era5-daily`, `era5_windows` (every window read).
 

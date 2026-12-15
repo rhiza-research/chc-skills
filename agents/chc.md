@@ -94,7 +94,7 @@ weather-skills transforms and plotters when those are available (for example
 - **`era5-1p5-fetch`** reads daily-mean ERA5 already on the 1.5° grid of the
   ECMWF extended-range forecasts, 1959 to 2023-01-10, with no credentials.
   - Pass `--window` with `--years` to get one season in every year in one call. Aliases
-    include `tp`, `olr`, `tcw`, `sst`, `u`, `q`, `z` and `swvl1`, and `--level` picks pressure levels.
+    include `precip` (or `tp`), `olr`, `tcw`, `sst`, `u`, `q`, `z` and `swvl1`, and `--level` picks pressure levels.
   - OLR keeps ERA5's net-downward sign, so it is negative; OLR is its negative.
   - `-v tp` gives daily precipitation (00–24 UTC) as `mm day-1`. It is model rainfall:
     prefer `chirps-fetch` or IMERG for observed amounts. For days after 2023-01-10 use

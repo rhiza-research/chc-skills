@@ -24,7 +24,8 @@
 # - Dims (time, longitude, latitude) and (time, level, longitude, latitude) are transposed to
 #   (time, [level,] latitude, longitude). Longitude 0..358.5 -> [-180, 180), ascending;
 #   latitude stays south to north.
-# - Variables keep their WeatherBench2 names; -v also takes the short aliases in _ALIASES.
+# - Variables keep their WeatherBench2 names, except rainfall: total_precipitation_24hr is
+#   written as `precip` (_OUTPUT_NAMES). -v also takes the short aliases in _ALIASES.
 # - units: GRIB `**` exponents respelled (`kg m**-2` -> `kg m-2`), `(0 - 1)` -> `1`, and
 #   `m of water equivalent` -> `m` (same units, udunits spelling). Then every field in `K`
 #   -> `degree_Celsius`, and mean_sea_level_pressure / surface_pressure (and their _max /
@@ -33,7 +34,8 @@
 # - standard_name from _STANDARD_NAMES where CF has a matching entry; cell_methods
 #   `time: mean` / `time: maximum` / `time: minimum`.
 # - total_precipitation_24hr is the 00-24 UTC total of the day in m (checked against ARCO-ERA5
-#   hourly sums); it becomes a `mm day-1` rate, standard_name lwe_precipitation_rate.
+#   hourly sums); it becomes a `mm day-1` rate named `precip`, standard_name
+#   lwe_precipitation_rate.
 # - `level` (hPa) gets units / long_name / positive attrs.
 
 from __future__ import annotations
@@ -70,7 +72,10 @@ _ALIASES = {
     "z": "geopotential",
     "swvl1": "volumetric_soil_water_layer_1",
     "tp": "total_precipitation_24hr",
+    "precip": "total_precipitation_24hr",
 }
+# Store name -> name written (with any _max / _min suffix kept): rainfall is always precip.
+_OUTPUT_NAMES = {"total_precipitation_24hr": "precip"}
 _UNIT_SPELLING = {"(0 - 1)": "1", "m of water equivalent": "m"}
 _HPA = ("mean_sea_level_pressure", "surface_pressure")
 _STANDARD_NAMES = {
@@ -436,6 +441,14 @@ def _fetch(
             out[name], _ = convert_dataarray(out[name], "degree_Celsius")
         elif base in _HPA and units == "Pa":
             out[name], _ = convert_dataarray(out[name], "hPa")
+    out = out.rename(
+        {
+            name: _OUTPUT_NAMES[base] + suffix
+            for name in out.data_vars
+            for base, suffix in [_split_stat(name)]
+            if base in _OUTPUT_NAMES
+        }
+    )
     if "level" in out.coords:
         out["level"].attrs = {"units": "hPa", "long_name": "pressure level", "positive": "down"}
     out.attrs = {

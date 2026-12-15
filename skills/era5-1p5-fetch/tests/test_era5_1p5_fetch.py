@@ -204,9 +204,11 @@ def test_probe_latest(mod, store, capsys):
     assert capsys.readouterr().out.strip() == "2021-12-31"
 
 
-def test_precip_is_a_daily_rate_in_mm(mod, store, tmp_path):
-    ds = _run(mod, tmp_path, "--start-time", "2020-03-01", "--end-time", "2020-03-02", "-v", "tp")
-    tp = ds["total_precipitation_24hr"]
+@pytest.mark.parametrize("name", ["precip", "tp", "total_precipitation_24hr"])
+def test_precip_is_a_daily_rate_in_mm(mod, store, tmp_path, name):
+    ds = _run(mod, tmp_path, "--start-time", "2020-03-01", "--end-time", "2020-03-02", "-v", name)
+    assert list(ds.data_vars) == ["precip"]
+    tp = ds["precip"]
     assert tp.attrs["units"] == "mm day-1"
     assert tp.attrs["standard_name"] == "lwe_precipitation_rate"
     assert tp.attrs["cell_methods"] == "time: mean"
@@ -217,7 +219,7 @@ def test_list_variables(mod, store, capsys):
     run_skill(mod.fetch, "--list-variables")
     out = capsys.readouterr().out
     assert "total_column_water (-v tcw)" in out
-    assert "total_precipitation_24hr (-v tp)" in out
+    assert "total_precipitation_24hr (-v precip)" in out
     assert "850" in out
 
 
