@@ -8,7 +8,7 @@ metadata:
   catalog-group: fetchers
   variables:
     - t2m
-    - tp
+    - precip
   openclaw:
     requires:
       env:
@@ -29,7 +29,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --probe-latest
 ```
 
 ### Arguments
-- `--variable`, `-v` — ERA5 short name; repeat for several. Required. `t2m`, `d2m`, `skt`, `sst`, `tp`, `u10`, `v10`, `u100`, `v100`, `fg10`, `msl`, `sp`, `tcc`, `blh`, `cbh`, `ssrd`, `strd`, `fdir`, `slhf`, `sshf`.
+- `--variable`, `-v` — ERA5 short name; repeat for several. Required. `t2m`, `d2m`, `skt`, `sst`, `precip` (rainfall, the store's `tp`, which `-v` also accepts), `u10`, `v10`, `u100`, `v100`, `fg10`, `msl`, `sp`, `tcc`, `blh`, `cbh`, `ssrd`, `strd`, `fdir`, `slhf`, `sshf`.
 - `--bbox` — `N/W/S/E`. Pass this or `--point`.
 - `--point` — `LAT,LON`: the nearest 0.25° cell, kept as a 1×1 grid.
 - `--start-time`, `--end-time` — one inclusive date range.
@@ -41,8 +41,8 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --probe-latest
 
 ### Output
 - Dims `(time, latitude, longitude)`, hourly, latitude ascending, longitude in `[-180, 180)`. Times from all windows are sorted and joined on one axis, gaps included; overlapping windows are read once.
-- `t2m`, `d2m`, `skt`, `sst` in `degree_Celsius`; `msl`, `sp` in `hPa`; `tp` as a `mm day-1` rate; the rest in ERA5 units (`m s-1`, `J m-2` per hour, `m`, `1`).
-- Hour-accumulated and hour-maximum fields (`tp`, `ssrd`, `strd`, `fdir`, `slhf`, `sshf`, `fg10`) are labelled at the start of their hour, so a day's 00–23 UTC rows cover that day. Instantaneous fields keep their hour.
+- `t2m`, `d2m`, `skt`, `sst` in `degree_Celsius`; `msl`, `sp` in `hPa`; `precip` as a `mm day-1` rate; the rest in ERA5 units (`m s-1`, `J m-2` per hour, `m`, `1`).
+- Hour-accumulated and hour-maximum fields (`precip`, `ssrd`, `strd`, `fdir`, `slhf`, `sshf`, `fg10`) are labelled at the start of their hour, so a day's 00–23 UTC rows cover that day. Instantaneous fields keep their hour.
 - `data_interval` `1 hour`. Global attrs `weather_skills_source = ecmwf-arco-era5-geo`, `era5_windows` (every window read).
 
 ### Notes
@@ -55,7 +55,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --probe-latest
 ### Examples
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --start-time 2006-10-22 --end-time 2006-12-06 --years 2006-2024 \
-  --bbox 5.5/33.5/-5/42.5 -v t2m -v tp -o era5_kenya_oct_dec.zarr
+  --bbox 5.5/33.5/-5/42.5 -v t2m -v precip -o era5_kenya_oct_dec.zarr
 ```
 Writes hourly 2 m temperature and precipitation over Kenya for 22 October – 6 December of every year 2006–2024.
 

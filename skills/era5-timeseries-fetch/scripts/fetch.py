@@ -20,7 +20,8 @@
 # period touches many (use arco-era5-fetch for that).
 #
 # Source -> output:
-# - Variables keep their ERA5 short names (t2m, tp, d2m, u10, ...).
+# - Variables keep their ERA5 short names (t2m, d2m, u10, ...), except rainfall: the
+#   store's tp is written as `precip` (`-v precip`; `-v tp` is accepted).
 # - Fields accumulated or maximised over the previous hour (GRIB stepType
 #   accum / max: tp, ssrd, strd, fdir, slhf, sshf, fg10) are labelled at the
 #   END of their hour in the source; they are read one hour later and
@@ -231,8 +232,8 @@ def fetch(
     # --- what to read --------------------------------------------------------
     if not variable:
         raise UsageError(
-            "pass -v (e.g. -v t2m -v tp); available: blh, cbh, d2m, fdir, fg10, msl, skt, "
-            "slhf, sp, sshf, ssrd, sst, strd, t2m, tcc, tp, u10, u100, v10, v100"
+            "pass -v (e.g. -v t2m -v precip); available: blh, cbh, d2m, fdir, fg10, msl, "
+            "precip, skt, slhf, sp, sshf, ssrd, sst, strd, t2m, tcc, u10, u100, v10, v100"
         )
     if bbox and point:
         raise UsageError("pass --bbox or --point, not both")
@@ -256,12 +257,12 @@ def fetch(
     times = _hourly_times(windows, hour_list)
 
     ds = _open(state)
-    variables = sorted(set(variable))
+    # Rainfall is read as the store's tp and written as precip; -v tp is accepted.
+    variables = sorted({"tp" if v == "precip" else v for v in variable})
     missing = [v for v in variables if v not in ds.data_vars]
     if missing:
-        raise UsageError(
-            f"not in ERA5 single levels: {missing}; available: {', '.join(sorted(ds.data_vars))}"
-        )
+        available = sorted("precip" if v == "tp" else v for v in ds.data_vars)
+        raise UsageError(f"not in ERA5 single levels: {missing}; available: {', '.join(available)}")
     ds = ds[variables]
 
     # --- where ---------------------------------------------------------------
@@ -357,6 +358,8 @@ def fetch(
         out[name].attrs = attrs
         if name in _CELSIUS:
             out[name], _ = convert_dataarray(out[name], "degree_Celsius")
+    if "tp" in out.data_vars:
+        out = out.rename({"tp": "precip"})
     out.attrs = {
         "Conventions": "CF-1.13",
         "title": "ERA5 hourly single levels (ECMWF ARCO, geo-chunked)",

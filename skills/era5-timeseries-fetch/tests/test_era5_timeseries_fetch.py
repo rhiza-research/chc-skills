@@ -73,3 +73,38 @@ def test_missing_key_exits_2(tmp_path, mod, monkeypatch):
             "-o", str(tmp_path / "o.zarr"),
         )  # fmt: skip
     assert exc.value.code == 2
+
+
+def _fake_store():
+    import numpy as np
+    import xarray as xr
+
+    times = pd.date_range("2020-01-01", periods=48, freq="h")
+    shape = (len(times), 2, 2)
+    coords = {"time": times, "latitude": [1.0, 0.75], "longitude": [1.0, 1.25]}
+    tp = xr.DataArray(
+        np.full(shape, 0.001), dims=("time", "latitude", "longitude"), coords=coords,
+        attrs={"units": "m", "long_name": "Total precipitation", "GRIB_stepType": "accum"},
+    )  # fmt: skip
+    t2m = xr.DataArray(
+        np.full(shape, 300.0), dims=("time", "latitude", "longitude"), coords=coords,
+        attrs={"units": "K", "long_name": "2 metre temperature", "GRIB_stepType": "instant"},
+    )  # fmt: skip
+    return xr.Dataset({"tp": tp, "t2m": t2m})
+
+
+@pytest.mark.parametrize("name", ["precip", "tp"])
+def test_rainfall_is_written_as_precip(tmp_path, mod, monkeypatch, name):
+    import xarray as xr
+
+    monkeypatch.setattr(mod, "_open", lambda state: _fake_store())
+    out = tmp_path / "o.zarr"
+    run_skill(
+        mod.fetch, "-v", name, "-v", "t2m", "--bbox", "1/1/0.75/1.25",
+        "--start-time", "2020-01-01", "--end-time", "2020-01-01", "--hours", "0,6",
+        "-o", str(out),
+    )  # fmt: skip
+    with xr.open_zarr(out) as ds:
+        assert set(ds.data_vars) == {"precip", "t2m"}
+        assert ds["precip"].attrs["units"] == "mm day-1"
+        assert float(ds["precip"].isel(time=0, latitude=0, longitude=0)) == pytest.approx(24.0)
