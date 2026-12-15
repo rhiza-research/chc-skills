@@ -47,7 +47,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --probe-latest
 ### Output
 - Dims `(init_time, number, step, latitude, longitude)`. Each `init_time` is one reforecast run, dated when it actually started: hindcast year + the init's month and day (`2005-10-09`, …, `2024-10-09`). With `--window-days` the runs of all pooled inits are sorted together.
 - Coordinates on `init_time`: `hindcast_year`, `reforecast_init` (the store init, i.e. the real-time forecast date the set belongs to). `valid_time (init_time, step) = init_time + step`.
-- 11 members (0 is the control). Latitude descending, 0.4 degree spacing.
+- 11 members (0 is the control). Latitude ascending (south to north), 0.4 degree spacing.
 - `precip` (the store's `tp`) is a rate in `mm day-1`: `step = N days` is the rain of the 24 h starting at init + N days, `data_interval = 1 day` — the same convention as `ecmwf-04deg-fetch`, so a forecast and its reforecasts line up step for step.
 - Attrs: `reforecast_model_cycle` (the store year), `reforecast_inits`, `weather_skills_source = sheerwater-ecmwf-0_4-hindcast:<cycle>:<inits>`, and a `license` attr marking the data as licensed and private.
 

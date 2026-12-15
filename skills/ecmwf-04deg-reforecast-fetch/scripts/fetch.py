@@ -24,7 +24,8 @@
 #   rounding noise clipped to 0), i.e. a rate in `mm day-1`, `data_interval = 1 day`.
 #   Step 0's zero field is dropped, so `step = N days` labels the start of its interval,
 #   as ecmwf-04deg-fetch does for the forecast.
-# - Coordinates: lat/lon rounded to 4 decimals; latitude stays descending.
+# - Coordinates: lat/lon rounded to 4 decimals; latitude ascending (south to north),
+#   as core writes it.
 # - standard_name `lwe_precipitation_rate` and long_name `Total precipitation` on `precip`
 #   (the store's `tp`; `-v tp` and `-v pr` are accepted).
 
@@ -315,7 +316,7 @@ def _to_reforecast(raw, store_inits, init_indices, year_values, n_leads):
         },
         attrs={"units": "mm day-1", "long_name": "Total precipitation"},
     )
-    ds = xr.Dataset({"precip": precip}).sortby("latitude", ascending=False)
+    ds = xr.Dataset({"precip": precip}).sortby("latitude")
     return ds.assign_coords(
         hindcast_year=("init_time", np.asarray(years, dtype="int64")[order]),
         reforecast_init=(

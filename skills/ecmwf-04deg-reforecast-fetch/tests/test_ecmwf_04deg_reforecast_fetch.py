@@ -98,7 +98,7 @@ def test_layout_rates_and_history(tmp_path, fetch_mod, mocked):
             rtol=1e-5,
         )
         assert float(ds["latitude"].max()) <= 5.5 and float(ds["latitude"].min()) >= -5.0
-        assert ds["latitude"].values[0] > ds["latitude"].values[-1]
+        assert ds["latitude"].values[0] < ds["latitude"].values[-1]
         assert ds.attrs["weather_skills_source"] == "sheerwater-ecmwf-0_4-hindcast:2025:20251009"
         assert ds.attrs["reforecast_model_cycle"] == "2025"
     assert load_history(out)[-1]["skill"] == "ecmwf-04deg-reforecast-fetch"
