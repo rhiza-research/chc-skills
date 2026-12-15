@@ -7,7 +7,7 @@ allowed-tools: Bash(uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py *)
 metadata:
   catalog-group: fetchers
   variables:
-    - tp
+    - precip
   openclaw:
     requires:
       env:
@@ -29,7 +29,7 @@ Opens the reforecast store `gs://sheerwater-datalake/ecmwf-0_4/ECMWF_ext_range_h
 ## Usage
 
 ```bash
-uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --date YYYY-MM-DD [--window-days 0] [--years 2005-2024] [--bbox N/W/S/E] [--max-lead 46D] [-v tp] -o OUT.zarr
+uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --date YYYY-MM-DD [--window-days 0] [--years 2005-2024] [--bbox N/W/S/E] [--max-lead 46D] [-v precip] -o OUT.zarr
 # Newest filled reforecast init (no download)
 uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --probe-latest
 ```
@@ -39,7 +39,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --probe-latest
 - `--window-days` — also pool every store init within this many days of `--date` (default 0: the closest only). `4` gives about 5 inits × 20 years × 11 members = 1100 runs per cell, the pooling ECMWF uses for its m-climate.
 - `--years` — hindcast years to keep: a range `2010-2020` or a list `2005,2010`. Default: all (2005–2024 in the 2025 store). Fewer years means less to download.
 - `--bbox` — `N/W/S/E` decimal degrees. Omit for the whole store domain (25N–15S, 20–54.8E).
-- `--variable`, `-v` — `tp` only (`pr`, `precip` accepted). Anything else exits 2.
+- `--variable`, `-v` — `precip` only (`tp`, `pr` accepted). Default `precip`. Anything else exits 2.
 - `--max-lead` — keep the lead days whose 24 h interval ends by this lead (`14D`, `336h`). Default `46D`. Whole days only.
 - `--probe-latest [IDENT]` — print the newest filled init of the newest store and exit. `IDENT` is ignored.
 - `--output`, `-o` — output Zarr, overwritten.
@@ -48,7 +48,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --probe-latest
 - Dims `(init_time, number, step, latitude, longitude)`. Each `init_time` is one reforecast run, dated when it actually started: hindcast year + the init's month and day (`2005-10-09`, …, `2024-10-09`). With `--window-days` the runs of all pooled inits are sorted together.
 - Coordinates on `init_time`: `hindcast_year`, `reforecast_init` (the store init, i.e. the real-time forecast date the set belongs to). `valid_time (init_time, step) = init_time + step`.
 - 11 members (0 is the control). Latitude descending, 0.4 degree spacing.
-- `tp` is a rate in `mm day-1`: `step = N days` is the rain of the 24 h starting at init + N days, `data_interval = 1 day` — the same convention as `ecmwf-04deg-fetch`, so a forecast and its reforecasts line up step for step.
+- `precip` (the store's `tp`) is a rate in `mm day-1`: `step = N days` is the rain of the 24 h starting at init + N days, `data_interval = 1 day` — the same convention as `ecmwf-04deg-fetch`, so a forecast and its reforecasts line up step for step.
 - Attrs: `reforecast_model_cycle` (the store year), `reforecast_inits`, `weather_skills_source = sheerwater-ecmwf-0_4-hindcast:<cycle>:<inits>`, and a `license` attr marking the data as licensed and private.
 
 ### Notes

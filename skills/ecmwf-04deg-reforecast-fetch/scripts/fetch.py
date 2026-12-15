@@ -25,7 +25,8 @@
 #   Step 0's zero field is dropped, so `step = N days` labels the start of its interval,
 #   as ecmwf-04deg-fetch does for the forecast.
 # - Coordinates: lat/lon rounded to 4 decimals; latitude stays descending.
-# - standard_name `lwe_precipitation_rate` and long_name `Total precipitation` on `tp`.
+# - standard_name `lwe_precipitation_rate` and long_name `Total precipitation` on `precip`
+#   (the store's `tp`; `-v tp` and `-v pr` are accepted).
 
 import json
 import os
@@ -48,7 +49,8 @@ _PREFIX = "ecmwf-0_4"
 # One store per model-cycle year: the hindcast years shift with the year the
 # real-time forecasts they belong to are made in.
 _STORE_RE = re.compile(r"ECMWF_ext_range_hindcast_tp_04deg_(\d{4})\.zarr$")
-_VARIABLES = {"tp": "tp", "pr": "tp", "precip": "tp"}
+# -v name -> store variable; the output is always `precip`.
+_VARIABLES = {"precip": "tp", "tp": "tp", "pr": "tp"}
 _MAX_LEADS = 46
 # A store init further than this from the date's day of the year belongs to another
 # part of the season (inits come every 2 days), the same limit downscale_04deg_.py uses.
@@ -301,7 +303,7 @@ def _to_reforecast(raw, store_inits, init_indices, year_values, n_leads):
     starts = np.array([_run_date(y, i) for y, i in zip(years, inits, strict=True)])
     order = np.argsort(starts, kind="stable")
     steps = (np.arange(n_leads) * np.timedelta64(1, "D")).astype("timedelta64[ns]")
-    tp = xr.DataArray(
+    precip = xr.DataArray(
         daily[order],
         dims=("init_time", "number", "step", "latitude", "longitude"),
         coords={
@@ -313,7 +315,7 @@ def _to_reforecast(raw, store_inits, init_indices, year_values, n_leads):
         },
         attrs={"units": "mm day-1", "long_name": "Total precipitation"},
     )
-    ds = xr.Dataset({"tp": tp}).sortby("latitude", ascending=False)
+    ds = xr.Dataset({"precip": precip}).sortby("latitude", ascending=False)
     return ds.assign_coords(
         hindcast_year=("init_time", np.asarray(years, dtype="int64")[order]),
         reforecast_init=(
@@ -360,7 +362,10 @@ def _store_inits(raw):
     "--variable",
     "-v",
     action="append",
-    help="Field to retrieve. Only tp (daily precipitation; `pr` is accepted). Default tp.",
+    help=(
+        "Field to retrieve. Only precip (daily precipitation; `tp` and `pr` are accepted). "
+        "Default precip."
+    ),
 )
 @weather_skill.argument(
     "--max-lead",
@@ -399,7 +404,7 @@ def fetch(date, window_days, years, bbox, variable, max_lead, probe_latest, **kw
     unknown = [v for v in (variable or []) if v not in _VARIABLES]
     if unknown:
         raise UsageError(
-            f"unknown variable(s): {', '.join(unknown)}. Available: tp (alias pr, precip)."
+            f"unknown variable(s): {', '.join(unknown)}. Available: precip (alias tp, pr)."
         )
     if window_days < 0:
         raise UsageError(f"--window-days must be 0 or more, got {window_days}")

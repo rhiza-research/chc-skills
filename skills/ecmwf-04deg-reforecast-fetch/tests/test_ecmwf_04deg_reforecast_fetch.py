@@ -76,7 +76,7 @@ def test_layout_rates_and_history(tmp_path, fetch_mod, mocked):
         str(out),
     )
     with xr.open_zarr(out, consolidated=True) as ds:
-        tp = ds["tp"]
+        tp = ds["precip"]
         assert tp.dims == ("init_time", "number", "step", "latitude", "longitude")
         assert tp.attrs["units"] == "mm day-1"
         assert tp.attrs["data_interval"] == "1 day"
