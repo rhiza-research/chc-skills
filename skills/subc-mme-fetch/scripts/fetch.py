@@ -4,6 +4,7 @@
 #   "weather-skills-core>=0.4.2",
 #   "fsspec",
 #   "aiohttp",
+#   "certifi",
 #   "cftime>=1.6",
 #   "netcdf4",
 #   "numpy",
@@ -15,6 +16,7 @@
 from __future__ import annotations
 
 import re
+import ssl
 import sys
 import urllib.error
 import urllib.parse
@@ -30,7 +32,7 @@ from weather_skills_core.standard_utils import bbox_subset, ensure_normalized_lo
 from weather_skills_core.units import stamp_precip_amounts, to_standard_units
 
 # Auto-populated by the version-bump CI workflow. Do not edit manually.
-_SKILL_VERSION = "0.0.9"
+_SKILL_VERSION = "0.0.10"
 
 # Public GCS mirror of the CHC SubC archive in its flat layout (no per-init folders).
 _BUCKET = "sheerwater-public-datalake"
@@ -67,12 +69,23 @@ KIND_MEAN = "mean"
 KIND_ANOM = "anom"
 
 
+def _tls_context() -> ssl.SSLContext:
+    """Verify the CHC origin against certifi's CA bundle.
+
+    The OS store on some Windows machines builds data.chc.ucsb.edu's Let's Encrypt
+    chain through an expired cross-signed root and rejects it as expired.
+    """
+    import certifi
+
+    return ssl.create_default_context(cafile=certifi.where())
+
+
 def _chc_listing(path: str) -> str:
     """HTML index of one CHC SubC folder, or "" when the folder does not exist."""
     url = f"{CHC_BASE}/{path}/"
     req = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
     try:
-        with urllib.request.urlopen(req, timeout=_HTTP_TIMEOUT) as resp:
+        with urllib.request.urlopen(req, timeout=_HTTP_TIMEOUT, context=_tls_context()) as resp:
             return resp.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
@@ -111,7 +124,12 @@ def _open_remote(url: str) -> xr.Dataset:
     """
     import fsspec
 
-    opts = {"https": {"client_kwargs": {"headers": {"User-Agent": _USER_AGENT}}}}
+    opts = {
+        "https": {
+            "client_kwargs": {"headers": {"User-Agent": _USER_AGENT}},
+            "ssl": _tls_context(),
+        }
+    }
     last_missing: Exception | None = None
     for candidate in _candidate_urls(url):
         try:
