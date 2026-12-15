@@ -21,7 +21,7 @@ dev = [
     "zarr",
     "cftime",
     "netcdf4",
-    "weather-skills-core>=0.4.2",
+    "weather-skills-core @ git+https://github.com/weather-skills/weather-skills-core@flat-history",
     "fsspec",
     "aiohttp",
     "pandas",
