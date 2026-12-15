@@ -66,7 +66,7 @@ _FILE_RES = {"7day": _RUN_RE, "daily": _RUN_RE, "full": re.compile(r"^wrf_full_(
     "-v",
     action="append",
     help=(
-        "tp (total precipitation) or t2m (2 m temperature); with --product full also any WRF "
+        "precip (total precipitation; `tp` is accepted) or t2m (2 m temperature); with --product full also any WRF "
         "field by its name in the file (u10, psfc, qvapor, ...). Repeatable. Default: all."
     ),
 )
@@ -176,7 +176,7 @@ def fetch(product, root, date, bbox, variable, probe_latest, **kwargs):
 
     out = xr.Dataset(
         {
-            "tp": rain.isel(lev=0, drop=True),
+            "precip": rain.isel(lev=0, drop=True),
             "t2m": ds["t2"].isel(lev=0, drop=True),
         }
     )
@@ -186,13 +186,14 @@ def fetch(product, root, date, bbox, variable, probe_latest, **kwargs):
     out = out.rename({"lat": "latitude", "lon": "longitude"})
     out = out.assign_coords(step=("time", times - init)).swap_dims({"time": "step"})
     out = out.drop_vars("time").assign_coords(time=init)
-    out["tp"].attrs = {"units": "mm", "long_name": "Total precipitation"}
+    out["precip"].attrs = {"units": "mm", "long_name": "Total precipitation"}
     out["t2m"].attrs = {"units": "K", "long_name": "2 metre temperature"}
     out["time"].attrs.update(standard_name="forecast_reference_time", axis="T")
     out["step"].attrs.update(
         standard_name="forecast_period", long_name="time since forecast_reference_time"
     )
     if variable:
+        variable = list(dict.fromkeys("precip" if v == "tp" else v for v in variable))
         unknown = sorted(set(variable) - set(out.data_vars))
         if unknown:
             raise UsageError(

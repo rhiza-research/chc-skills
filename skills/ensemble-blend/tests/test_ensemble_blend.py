@@ -21,10 +21,10 @@ def mod():
 
 def _model(path, values, n_step=2, units="mm", lons=(10.0, 11.0), nan_members=0):
     ds = make_forecast(n_step=n_step, lons=lons, members=len(values) + nan_members)
-    data = np.full(ds["tp"].shape, np.nan)
+    data = np.full(ds["precip"].shape, np.nan)
     data[: len(values)] = np.asarray(values)[:, None, None, None]
-    ds["tp"].values = data
-    ds["tp"].attrs["units"] = units
+    ds["precip"].values = data
+    ds["precip"].attrs["units"] = units
     return write_zarr(ds, path)
 
 
@@ -53,7 +53,7 @@ def test_weighted_keeps_every_member_with_its_weight(mod, tmp_path):
     np.testing.assert_allclose(w.isel(step=0).values, [0.15] * 4 + [0.2] * 2)
     np.testing.assert_allclose(w.sum("number").values, 1.0)
     assert list(out["source_model"].values) == ["a"] * 4 + ["b"] * 2
-    mean, prob = _weighted_stats(out["tp"], w)
+    mean, prob = _weighted_stats(out["precip"], w)
     assert mean == pytest.approx(29.0)
     assert prob == pytest.approx(0.55)
     assert json.loads(out.attrs["ensemble_blend_weights"])["lead1"] == {"a": 0.6, "b": 0.4}
@@ -61,7 +61,7 @@ def test_weighted_keeps_every_member_with_its_weight(mod, tmp_path):
 
 def test_copies_repeat_members_by_weight(mod, tmp_path):
     out = _run(mod, tmp_path, "--weight", "a=0.6", "--weight", "b=0.4", "--members", "20")
-    tp = out["tp"].isel(step=0, latitude=0, longitude=0)
+    tp = out["precip"].isel(step=0, latitude=0, longitude=0)
     assert out.sizes["number"] == 20
     # 12 slots for A (3 per member), 8 for B (4 per member): exact.
     assert sorted(tp.values.tolist()) == sorted([*A_VALUES * 3, *B_VALUES * 4])
@@ -79,7 +79,7 @@ def test_copies_default_size_is_exact_when_possible(mod, tmp_path):
 
 def test_copies_small_size_keeps_every_member(mod, tmp_path, capsys):
     out = _run(mod, tmp_path, "--weight", "a=0.6", "--weight", "b=0.4", "--members", "7")
-    values = set(out["tp"].isel(step=0, latitude=0, longitude=0).values.tolist())
+    values = set(out["precip"].isel(step=0, latitude=0, longitude=0).values.tolist())
     assert values == set(A_VALUES) | set(B_VALUES)
     assert out.attrs["ensemble_blend_max_probability_error"] > 0.01
     assert "within" in capsys.readouterr().err
@@ -141,9 +141,9 @@ def test_units_converted_to_first_input(mod, tmp_path):
         _model(tmp_path / "b.zarr", (4.0, 6.0), units="cm"),
     ]
     out = _run(mod, tmp_path, "--method", "weighted", inputs=inputs)
-    assert out["tp"].attrs["units"] == "mm"
+    assert out["precip"].attrs["units"] == "mm"
     np.testing.assert_allclose(
-        out["tp"].isel(step=0, latitude=0, longitude=0).values[4:], B_VALUES, rtol=1e-6
+        out["precip"].isel(step=0, latitude=0, longitude=0).values[4:], B_VALUES, rtol=1e-6
     )
 
 
