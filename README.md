@@ -35,7 +35,7 @@ multi-model grand ensemble. Built on
 | [`resolve-chc-region`](skills/resolve-chc-region/) | Bbox and boundary polygon for the Tana River basin, Kenya's KNSDI national outline (plus county lines), the Kenya OND briefing box, and East Africa clipped at 15°S, in the same shape as `resolve-region` |
 | [`cropland-fetch`](skills/cropland-fetch/) | Global Synergy Cropland Map (cropland around 2010, 15″, CC0) for any box with no setup (Kenya bundled, elsewhere read from the hosted global file), optionally masked to a boundary and aggregated to a coarser grid: cropland fraction (0–1) and area (km²) per cell, for overlaying on `plot` maps |
 | [`landscan-population-fetch`](skills/landscan-population-fetch/) | LandScan Global 2026 population (ORNL, 30″, CC BY 4.0) for any box with no setup (Kenya bundled, elsewhere read from the hosted global file), optionally masked to a boundary and summed to a coarser grid: people per cell, per km² and log10 density, for overlaying on `plot` maps |
-| [`chc-plot-theme`](skills/chc-plot-theme/) | KMSA and classic CHC plot themes (`--theme kmsa` or `chc`, JSON to save for `plot --theme-file`) and CHC/KMSA rainfall colormaps (`chc_precip_<window>`, `chc_precip_anom_<window>`, `kmsa`; `--for ZARR` picks the window), printed as JSON for a trace's `meta.palette`, plus the KMSA-style Kenya map recipe |
+| [`chc-plot-theme`](skills/chc-plot-theme/) | KMSA and CHC rainfall palettes for the `plot` skill: a `.libsonnet` library to import in a spec (`ws.classBar(chc.kmsa, 'mm')`), or one palette as JSON with `--colormap` (`kmsa`, `chc_precip_<window>`, `chc_precip_anom_<window>`; `--for ZARR` picks the window), plus the KMSA-style Kenya map example |
 | [`gcs-folder`](skills/gcs-folder/) | List the folder structure of a Google Cloud Storage path (`list.py`, tree or JSON), download files, folders or Zarr stores from it (`download.py`; no credentials for public buckets), and upload files, folders or Zarr stores to one (`upload.py`; needs credentials, never overwrites without `--overwrite`, never deletes) |
 
 ## Quick start
@@ -91,7 +91,10 @@ uv run skills/icon-eps-fetch/scripts/fetch.py --bbox 5.5/33.5/-5/42.5 -o /tmp/ic
 # Tana River basin bbox + polygon (for clip-region --geojson / plot masks)
 uv run skills/resolve-chc-region/scripts/resolve.py "Tana River basin" --geojson /tmp/tana.json
 
-# CHC rainfall colormap sized to a totals Zarr's aggregation_period
+# KMSA and CHC rainfall palettes as a Jsonnet library for plot specs
+uv run skills/chc-plot-theme/scripts/theme.py -o /tmp/chc_palettes.libsonnet
+
+# CHC rainfall palette sized to a totals Zarr's aggregation_period
 uv run skills/chc-plot-theme/scripts/theme.py --colormap chc_precip --for /tmp/totals.zarr
 ```
 

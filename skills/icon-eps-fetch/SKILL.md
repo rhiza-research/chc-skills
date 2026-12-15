@@ -57,7 +57,7 @@ Writes the same week of forecasts from the archived 2026-10-30 00 UTC run.
 
 ## Details
 
-**Weekly totals and maps.** The output is a standard forecast Zarr, so the usual chain applies: `aggregate-temporal --period "7 day"`, then `convert-to-totals`, then `summarize-dim --dim number --method mean` (or `exceedance-probability` on the totals with members kept), then `plot` or `plot-compare-forecasts`. For a KMSA-style Kenya map use `chc-plot-theme --theme kmsa` and the outline from `resolve-chc-region`.
+**Weekly totals and maps.** The output is a standard forecast Zarr, so the usual chain applies: `aggregate-temporal --period "7 day"`, then `convert-to-totals`, then `summarize-dim --dim number --method mean` (or `exceedance-probability` on the totals with members kept), then `plot` or `plot-compare-forecasts`. For a KMSA-style Kenya map use the `kmsa` palette from `chc-plot-theme` and the outline from `resolve-chc-region`.
 
 ### Archive
 - `gs://africa-forecasting-data/data/<YYYY-MM-DD>/ICON_eps_<dwd folder>_<YYYY-MM-DD>.zarr`, written daily by the ECMWF-S2S4AFRICA pipeline from DWD open data: 00 UTC runs only, linear onto 0.25° over Africa (N/W/S/E `22.5/-21/-34.5/55.5`), 24-hourly `tot_prec` (stored as `tp`, written as `precip`) and 6-hourly instantaneous fields. It holds `tot_prec` daily from 2026-10-28; other variables are there only on dates the pipeline downloaded them.
