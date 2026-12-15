@@ -20,7 +20,7 @@ from weather_skills_core.cf import stamp_cf_coords, udunits_error
 from weather_skills_core.standard_utils import polygon_from_geojson
 
 # Auto-populated by the version-bump CI workflow. Do not edit manually.
-_SKILL_VERSION = "0.0.3"
+_SKILL_VERSION = "0.0.4"
 
 # Source-to-output transform:
 # - band 1 float32 cropland fraction of each 15" cell (0-1; the source names it a "percentage
@@ -154,6 +154,14 @@ def _write_area_geojson(path, keep, lat_edges, lon_edges, min_fraction):
     default=0.3,
     help="Cropland fraction (0-1) a cell needs to be in --area-geojson. Default 0.3.",
 )
+@weather_skill.argument(
+    "--probe-latest",
+    nargs="?",
+    const="",
+    metavar="IDENT",
+    probe=True,
+    help="Print 'none' on stdout and exit: the map is static, with no latest date. IDENT is ignored.",
+)
 def fetch(
     source_file,
     bbox,
@@ -162,15 +170,18 @@ def fetch(
     mask_geojson,
     area_geojson,
     min_fraction,
+    probe_latest,
     **kwargs,
 ):
-    """Read the Global Synergy Cropland Map (2010) for a box as a weather-skills gridded Zarr.
+    """Read the Global Synergy Cropland Map (2010) for a box as a weather-skills gridded Zarr."""
+    # Writes cropland_fraction (share of each cell's land under cropland, 0-1) and
+    # cropland_area (km2 of cropland per cell) on one time (2010), for overlaying on maps.
+    # With --area-geojson, also writes the cells above --min-fraction as a polygon for
+    # clip-region.
+    if probe_latest is not None:
+        print("none")
+        return None
 
-    Writes `cropland_fraction` (share of each cell's land under cropland, 0-1) and
-    `cropland_area` (km2 of cropland per cell), on one `time` (2010), for overlaying on maps.
-    With --area-geojson, also writes the cells above --min-fraction as a polygon for
-    clip-region.
-    """
     import numpy as np
     import rasterio
     import xarray as xr

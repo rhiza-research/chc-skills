@@ -20,7 +20,7 @@ from pathlib import Path
 from weather_skills_core import Dataset, UsageError, weather_skill
 
 # Auto-populated by the version-bump CI workflow. Do not edit manually.
-_SKILL_VERSION = "0.0.3"
+_SKILL_VERSION = "0.0.4"
 
 MEMBER_DIMS = ("number", "member", "realization")
 NON_SPACE = ("number", "lead", "time", "step")
@@ -258,12 +258,10 @@ def _allocate(n_slots, w, sizes, rng):
     help="copies: seed for choosing the members that get one extra copy (default 0).",
 )
 def ensemble_blend(ds, label, weights, weight, variable, method, members, seed, **kwargs):
-    """Pool the members of several ensemble forecasts into one grand ensemble, weighted per model.
-
-    Each member of model k counts w_k / N_k. --method copies writes an ordinary
-    equal-weight ensemble in which members repeat in proportion to that weight;
-    --method weighted writes every member once with a member_weight coordinate.
-    """
+    """Pool the members of several ensemble forecasts into one grand ensemble, weighted per model."""
+    # Each member of model k counts w_k / N_k. --method copies writes an ordinary
+    # equal-weight ensemble in which members repeat in proportion to that weight;
+    # --method weighted writes every member once with a member_weight coordinate.
     import numpy as np
     import pint
     import pint_xarray

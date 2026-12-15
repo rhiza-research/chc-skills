@@ -6,11 +6,7 @@ compatibility: Requires Python 3.12 and uv. Reads data.chc.ucsb.edu, with the pu
 allowed-tools: Bash(uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py *)
 metadata:
   catalog-group: fetchers
-  availability:
-    shape: date
-    policy: none
-    lag_days: 0
-    note: CHC SubC experimental global MME archive; coverage depends on published init dates per outlook
+  variables: "pr tas tasmax tasmin tdps ts"
 ---
 
 # subc-mme-fetch

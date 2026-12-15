@@ -41,7 +41,6 @@ The archive has gaps. Before fetching several or past inits, run `--list-inits` 
 - `weather_skills_source = sheerwater-ecmwf-0_4:<YYYYMMDD>`; the `license` attr marks the data as licensed and private.
 
 ### Notes
-- Each init is a ~2.1 GB zarr store chunked as (101 members, 46 leads, 25 lat, 25 lon) cells. The skill reads only the chunks the bbox touches, concurrently: a Kenya-sized box is 4 chunks (~23 MB) for all 46 lead days. Since every chunk holds all lead days, `--max-lead` does not reduce the download, and a global read downloads the whole store.
 - An init with a complete zarr store (its root `zarr.json` is uploaded last) is read from it; otherwise the skill falls back to the archived `.daily.nc` (HDF5 chunks of one lead day each, read one after another over HTTP range requests, several times slower).
 - The archive holds the inits that were copied from CHC, with days missing between them; `--list-inits` shows which are there. Inits from before archiving began are not available.
 - This is licensed ECMWF data. Keep the Zarr and any raw-field plots private; derived products (probabilities, anomalies) follow your data agreement.
@@ -57,5 +56,8 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --bbox 5.5/33.5/-5/42.5 --max-lead 1
 Writes the newest init's daily precipitation rates for the first two weeks over Kenya, all 101 members at 0.4 degree.
 
 ## Details
+
+### Store layout
+- Each init is a ~2.1 GB zarr store chunked as (101 members, 46 leads, 25 lat, 25 lon) cells. The skill reads only the chunks the bbox touches, concurrently: a Kenya-sized box is 4 chunks (~23 MB) for all 46 lead days. Since every chunk holds all lead days, `--max-lead` does not reduce the download, and a global read downloads the whole store.
 
 **Weekly totals and maps.** The output is a standard forecast Zarr, so the usual chain applies: `aggregate-temporal --period "7 day"`, then `convert-to-totals`, then `summarize-dim --dim number --method mean` (or `exceedance-probability` on the totals with members kept), then `plot` or `plot-compare-forecasts`. For a KMSA-style Kenya map use `chc-plot-theme --theme kmsa` and the outline from `resolve-chc-region`.

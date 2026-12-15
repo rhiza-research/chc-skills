@@ -22,7 +22,7 @@ from weather_skills_core.cf import stamp_cf_coords, udunits_error
 from weather_skills_core.standard_utils import polygon_from_geojson
 
 # Auto-populated by the version-bump CI workflow. Do not edit manually.
-_SKILL_VERSION = "0.0.3"
+_SKILL_VERSION = "0.0.4"
 
 # Source-to-output transform:
 # - band 1 int32 people per 30" cell -> `population` (float32, units "1"); the nodata value
@@ -192,6 +192,14 @@ def _write_area_geojson(path, keep, lat_edges, lon_edges, min_density, year):
     default=100.0,
     help="People per km2 a cell needs to be in --area-geojson. Default 100.",
 )
+@weather_skill.argument(
+    "--probe-latest",
+    nargs="?",
+    const="",
+    metavar="IDENT",
+    probe=True,
+    help="Print 'none' on stdout and exit: LandScan is a yearly release, not a live feed, with no latest date. IDENT is ignored.",
+)
 def fetch(
     source_file,
     bbox,
@@ -200,15 +208,18 @@ def fetch(
     mask_geojson,
     area_geojson,
     min_density,
+    probe_latest,
     **kwargs,
 ):
-    """Read LandScan Global population counts for a box as a weather-skills gridded Zarr.
+    """Read LandScan Global population counts for a box as a weather-skills gridded Zarr."""
+    # Writes population (people per cell), population_density (people per km2 of land)
+    # and population_density_log10 on one time (the release year), for overlaying on maps.
+    # With --area-geojson, also writes the cells above --min-density as a polygon for
+    # clip-region.
+    if probe_latest is not None:
+        print("none")
+        return None
 
-    Writes `population` (people per cell), `population_density` (people per km2 of land)
-    and `population_density_log10`, on one `time` (the release year), for overlaying on maps.
-    With --area-geojson, also writes the cells above --min-density as a polygon for
-    clip-region.
-    """
     import numpy as np
     import rasterio
     import xarray as xr
