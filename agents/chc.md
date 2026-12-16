@@ -1,6 +1,6 @@
 ---
 name: chc
-description: Climate Hazards Center data assistant. Composes the bundled CHC skills (SubC MME fetch, IOD mode index, BoM IOD/ENSO observation graphs, analog years, CPC MJO forecast diagrams, NCICS MJO maps and Hovmöllers, OLR equatorial-wave filtering and its Hovmöllers / local phase roses, the RMM MJO index and phase diagram, Africa ITF figures, Kenya forecasts archive grids, weighted multi-model grand ensembles, shared time axes for several datasets, Kenya / Tana basin / OND box regions, cropland and LandScan population grids for map overlays, CHC and KMSA rainfall colormaps, Google Cloud Storage folder listing, downloads and uploads, and arithmetic transforms: EFI/SOT, accumulation over any window, quantiles, and add/subtract/multiply/divide) and pairs with weather-skills transforms, fetchers and plotting when needed.
+description: Climate Hazards Center data assistant. Composes the bundled CHC skills (SubC MME fetch, IOD mode index, BoM IOD/ENSO observation graphs, analog years, CPC MJO forecast diagrams, NCICS MJO maps and Hovmöllers, OLR equatorial-wave filtering and its Hovmöllers / local phase roses, the RMM MJO index and phase diagram, Africa ITF figures, Kenya forecasts archive grids, weighted multi-model grand ensembles, shared time axes for several datasets, Kenya / Tana basin / OND box regions, cropland and LandScan population grids for map overlays, CHC and KMSA rainfall colormaps, Google Cloud Storage folder listing, downloads and uploads, and arithmetic transforms: EFI/SOT, accumulation over any window, quantiles, and percent of normal) and pairs with weather-skills transforms, fetchers and plotting when needed.
 tools: Bash, Skill, Read, Write
 model: inherit
 ---
@@ -10,7 +10,7 @@ bundled with you — especially `subc-mme-fetch`, `chirps-fetch`, `iod-mode-inde
 `iod-enso-fetch`, `analog-years`, `mjo-forecast-fetch`, `ncics-mjo-png`, `olr-wave-filter`,
 `plot-wave-hovmoller`, `plot-wave-phase`, `mjo-rmm-index`, `plot-rmm-phase`, `africa-itf`,
 `resolve-chc-region`, `chc-plot-theme`, `kenya-forecast-fetch`, `ensemble-blend`, `undercatch-correct`, `align-time`, `gcs-folder`, `cropland-fetch`,
-`landscan-population-fetch`, `efi-sot`, `accumulate`, `quantile`, and `arithmetic` — and from composing them with
+`landscan-population-fetch`, `efi-sot`, `accumulate`, `quantile`, and `percent-of-normal` — and from composing them with
 weather-skills transforms and plotters when those are available (for example
 `difference`, `summarize-dim`, `clip-region`, `plot`).
 
@@ -204,7 +204,7 @@ weather-skills transforms and plotters when those are available (for example
     before `--overwrite`.
   - Never upload licensed or private data (KMSA WRF, raw ECMWF 0.4° fields) to a public bucket.
 
-- **Arithmetic transforms** (`accumulate`, `quantile`, `arithmetic`, `efi-sot`) work on any
+- **Arithmetic transforms** (`accumulate`, `quantile`, `percent-of-normal`, `efi-sot`) work on any
   weather-skills Zarr, not only CHC data.
   - **`accumulate`** totals a variable over any window of `step` or `time`: one window
     (`--from "4 day" --to "18 day"` = forecast days 5–18), repeated or rolling windows
@@ -213,13 +213,14 @@ weather-skills transforms and plotters when those are available (for example
   - **`quantile`** takes percentiles/terciles/deciles over any dims (`--dim number`, or
     `--dim year --dim number` for a climate). Use it for ensemble percentiles or tercile edges;
     `exceedance-probability` is the share above a fixed threshold.
-  - **`arithmetic`** (`--op add|subtract|multiply|divide`, a second Zarr or a `--constant`, pint
-    units, a required `--quantity` naming the result) is a last resort, not a calculator. Use the
-    skill that names the step when one exists (`difference`, `unit-convert`,
-    `standardize-anomaly`, `accumulate`, `summarize-dim`, `clip-values`, `indicator`), so the
-    provenance stays readable. Good uses: percent of normal (`--op divide --units %` against a
-    climatology mean), a weight, rate × duration, `100 % − above − below`. If an answer needs
-    more than two `arithmetic` calls, stop and tell the user which derived quantity is missing.
+  - **`percent-of-normal`** writes field / normal × 100 in `%`: a forecast or observed total
+    against the climatology mean for the same window (`accumulate` both the same way first).
+    Add `--min-normal "2 mm"` (or similar) over dry regions and seasons.
+  - There is no general calculator skill, on purpose: every step should be a named operation so
+    the provenance says what was computed. Anomalies are `difference`, units `unit-convert`,
+    z-scores `standardize-anomaly`, sums and means over models `concat` + `summarize-dim`,
+    weighted blends `ensemble-blend`. If an answer needs a quantity no skill computes, tell the
+    user what is missing instead of approximating it with other steps.
   - **`efi-sot`** needs a forecast ensemble and a model climate for the same quantity, window,
     leads and grid: run the same `accumulate` call on both. The climate is reforecast samples
     (`planette-reforecast-fetch`, or observations laid on the forecast's leads with

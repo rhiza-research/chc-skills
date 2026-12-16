@@ -7,7 +7,7 @@ Hovmöllers, OLR equatorial-wave filtering and the RMM MJO index computed from
 a forecast (with Hovmöller, phase-rose and phase-diagram plots), Africa ITF
 position figures, the DWD ICON-EPS ensemble regridded from its triangular grid, a weighted
 multi-model grand ensemble, and arithmetic transforms (EFI/SOT, totals over any window,
-quantiles, add/subtract/multiply/divide). Built on
+quantiles, percent of normal). Built on
 [`weather-skills-core`](https://github.com/weather-skills/weather-skills-core)
 (`>=0.1.1` from PyPI).
 
@@ -43,7 +43,7 @@ quantiles, add/subtract/multiply/divide). Built on
 | [`efi-sot`](skills/efi-sot/) | Extreme Forecast Index and upper/lower Shift of Tails of an ensemble against a model climate (reforecast samples, or an m-climate with a `quantile` dim) |
 | [`accumulate`](skills/accumulate/) | Total a variable over any window of `step` or `time`: one window (forecast days 5–18), back-to-back or rolling windows of any length, or a running total. Rates become amounts |
 | [`quantile`](skills/quantile/) | Quantiles (percentiles, terciles, deciles, any probability) over one or more dims, e.g. ensemble percentiles or climate tercile edges |
-| [`arithmetic`](skills/arithmetic/) | Add, subtract, multiply or divide two Zarrs cell by cell, or a Zarr and a constant, with unit handling (percent of normal, rate × duration) |
+| [`percent-of-normal`](skills/percent-of-normal/) | A field as a percent of its normal (forecast or observed rainfall / climatological mean × 100), with unit and window checks and an optional dry-cell mask |
 
 ## Quick start
 
@@ -111,7 +111,7 @@ uv run skills/quantile/scripts/quantile.py -i /tmp/fc_d5-18.zarr --dim number -q
 uv run skills/efi-sot/scripts/efi_sot.py -i /tmp/fc_d5-18.zarr --climate /tmp/clim_d5-18.zarr -o /tmp/efi.zarr
 
 # Percent of normal
-uv run skills/arithmetic/scripts/arithmetic.py -i /tmp/fc_mean.zarr -i /tmp/clim_mean.zarr --op divide --units % --quantity "rainfall as percent of normal" -o /tmp/pct_normal.zarr
+uv run skills/percent-of-normal/scripts/percent_of_normal.py -i /tmp/fc_mean.zarr -i /tmp/clim_mean.zarr --min-normal "2 mm" -o /tmp/pct_normal.zarr
 ```
 
 If anomalies are not already in the input, compute them first (a climatology
