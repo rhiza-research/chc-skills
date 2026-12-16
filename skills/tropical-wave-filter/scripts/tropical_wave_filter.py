@@ -18,6 +18,7 @@ MRG/TD and low-frequency signals (padded wavenumber-frequency), with an MJO chec
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -702,10 +703,29 @@ def _download(source, name, cache_dir, complete_after):
             return local
         raise DataError(f"could not download {url} ({err}); check the network or pass --obs-source")
     local.parent.mkdir(parents=True, exist_ok=True)
-    tmp = local.with_suffix(".tmp")
+    tmp = local.with_name(f"{local.name}.{os.getpid()}.tmp")
     tmp.write_bytes(body)
-    tmp.replace(local)
+    _move_into_cache(tmp, local)
     return local
+
+
+def _move_into_cache(tmp, target):
+    """Move a finished temp file onto its cache name.
+
+    Each run writes its own temp file, so parallel runs can refresh the same cache file (the
+    current year's archive is downloaded again on every run). On Windows the move is refused
+    while another run has the target open, which lasts only while that run reads it, so the
+    move is retried for a minute."""
+    import time
+
+    for _ in range(30):
+        try:
+            tmp.replace(target)
+            return
+        except PermissionError:
+            time.sleep(2)
+    tmp.unlink(missing_ok=True)
+    raise DataError(f"could not replace {target}: another process keeps it open")
 
 
 def _read_imerg_archive(source, start, end, cache_dir):
@@ -785,9 +805,9 @@ def _read_dynamical(days, cache_dir, workers):
             )
             x = _read_block(da, b, n_days, workers)
             name = f"{tag}_{first:%Y%m%d}" + ("" if n_days == BLOCK_DAYS else f"_{n_days}d")
-            tmp = cache_dir / f"{name}.tmp.npy"
+            tmp = cache_dir / f"{name}.{os.getpid()}.tmp.npy"
             np.save(tmp, x)
-            tmp.replace(cache_dir / f"{name}.npy")
+            _move_into_cache(tmp, cache_dir / f"{name}.npy")
             for old in cache_dir.glob(f"{tag}_{first:%Y%m%d}_*d.npy"):
                 if old.stem != name:
                     old.unlink()

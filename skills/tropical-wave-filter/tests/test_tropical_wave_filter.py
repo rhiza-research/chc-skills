@@ -629,3 +629,31 @@ def test_mjo_tight_alone_has_no_check(mod, tmp_path):
     assert "precip_mjo_tight" in result
     assert result["precip_mjo_tight"].attrs["period_days"] == "(40.0, 90.0)"
     assert not any(v.startswith("mjo_check") for v in result.data_vars)
+
+
+@pytest.mark.parametrize(("refusals", "ok"), [(3, True), (99, False)])
+def test_cache_move_waits_for_open_file(mod, tmp_path, monkeypatch, refusals, ok):
+    """Windows refuses to replace a cache file another run has open: the move is retried."""
+    import pathlib
+    import time
+
+    target, tmp = tmp_path / "era5_olr_2026.nc", tmp_path / f"era5_olr_2026.nc.{1234}.tmp"
+    target.write_bytes(b"old")
+    tmp.write_bytes(b"new")
+    replace, tries = pathlib.Path.replace, []
+
+    def busy_replace(self, dest):
+        tries.append(dest)
+        if len(tries) <= refusals:
+            raise PermissionError(13, "Access is denied")
+        return replace(self, dest)
+
+    monkeypatch.setattr(pathlib.Path, "replace", busy_replace)
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    if ok:
+        mod._move_into_cache(tmp, target)
+        assert target.read_bytes() == b"new" and len(tries) == refusals + 1
+    else:
+        with pytest.raises(mod.DataError, match="keeps it open"):
+            mod._move_into_cache(tmp, target)
+        assert target.read_bytes() == b"old" and not tmp.exists()
