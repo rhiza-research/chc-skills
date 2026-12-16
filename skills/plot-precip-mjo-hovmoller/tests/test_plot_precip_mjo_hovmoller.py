@@ -63,10 +63,17 @@ def test_old_output_without_check(mod, tmp_path):
 
 def test_check_text(mod):
     ds = make_precip_mjo_output()
-    text = mod._check_text(ds, {"Kenya": (33, 42)})
-    assert text.startswith("Kenya 33-42E: net eastward +1.50 obs / +1.20 fc (+3.00 clim)")
-    assert "propagating share +0.40 obs" in text
-    assert mod._check_text(make_precip_mjo_output(check="band"), {"Kenya": (33, 42)}) == ""
+    lines = mod._check_text(ds, {"Kenya": (33, 42)})
+    for width in (60, 120, 1000):
+        note = mod._wrap_check(lines, width)
+        text = "\n".join(note)
+        assert note[0].startswith("MJO check, Kenya 33-42E:")
+        assert "net eastward +1.50 obs / +1.20 fc (+3.00 clim)" in text
+        assert "propagating share +0.40 obs" in text and "k=0 share" in text
+        # every line fits, except a single part that is longer than the width on its own
+        assert all(len(ln) <= max(width, 60) for ln in note)
+    assert len(mod._wrap_check(lines, 1000)) == 1
+    assert mod._check_text(make_precip_mjo_output(check="band"), {"Kenya": (33, 42)}) == []
 
 
 def test_all_five_panels(mod, tmp_path):

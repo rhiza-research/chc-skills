@@ -71,11 +71,12 @@ def _colormap(levels, colors=COLORS):
 
 
 def _check_text(ds, regions):
-    """One line per region: the MJO check values, observed / forecast (IMERG climate)."""
+    """Per region a (heading, parts) pair: the MJO check values, observed / forecast (IMERG
+    climate)."""
     import numpy as np
 
     if "mjo_check_net_eastward" not in ds.data_vars:
-        return ""
+        return []
     lines = []
     lon = ds.longitude.values % 360
     for name, (w, e) in regions.items():
@@ -96,8 +97,23 @@ def _check_text(ds, regions):
             v = ds[var].isel(longitude=sel).mean("longitude").values
             fc = "n/a" if np.isnan(v[1]) else format(v[1], fmt)
             parts.append(f"{label} {v[0]:{fmt}} obs / {fc} fc ({v[2]:{fmt}} clim)")
-        lines.append(f"{name} {w:g}-{e:g}E: " + ";  ".join(parts))
-    return "\n".join(lines)
+        lines.append((f"MJO check, {name} {w:g}-{e:g}E:", parts))
+    return lines
+
+
+def _wrap_check(lines, width):
+    """Pack each region's parts onto lines of at most `width` characters, indented under the
+    region name, so the note never runs off the figure edge."""
+    out = []
+    for head, parts in lines:
+        cur, sep = head, " "
+        for part in parts:
+            if len(f"{cur}{sep}{part}") > width:
+                out.append(cur.rstrip(";"))
+                cur, sep = "   ", " "
+            cur, sep = f"{cur}{sep}{part};", "  "
+        out.append(cur.rstrip(";"))
+    return out
 
 
 @weather_skill(name="plot-precip-mjo-hovmoller", version=_SKILL_VERSION)
@@ -332,8 +348,13 @@ def plot_precip_mjo_hovmoller(
     if highlight is not None:
         (w, e), label = highlight
         regions = {label or f"{w:g}-{e:g}E": (w, e), **regions}
-    note = _check_text(ds, regions)
-    bottom = 0.22 if note else 0.17
+    fig_w, fig_h = fig.get_size_inches()
+    note_pt = 8
+    # monospace glyphs are about 0.6 em wide; keep a small margin on each side
+    width = int(0.96 * fig_w * 72 / (0.6 * note_pt))
+    note = _wrap_check(_check_text(ds, regions), width)
+    line_h = 1.25 * note_pt / 72 / fig_h  # one note line in figure fraction
+    bottom = 0.17 + (len(note) * line_h + 0.012 if note else 0)
     fig.subplots_adjust(left=0.07, right=0.98, top=0.86, bottom=bottom, wspace=0.08)
     bars = [(pcs[k], levels, label) for k, levels, label in (
         ("raw", RAW_LEVELS, "unfiltered anomaly (mm day$^{-1}$)"),
@@ -353,10 +374,11 @@ def plot_precip_mjo_hovmoller(
         fig.text(
             0.5,
             0.008,
-            "MJO check: " + note.replace("\n", "\nMJO check: "),
+            "\n".join(note),
             ha="center",
+            multialignment="left",
             va="bottom",
-            fontsize=8,
+            fontsize=note_pt,
             family="monospace",
         )
     who = {"mean": "ensemble mean", "control": "control"}.get(member, f"member {member}")
