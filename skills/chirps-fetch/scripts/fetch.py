@@ -176,11 +176,13 @@ def fetch(start_time, end_time, bbox, workers, probe_latest, **kwargs):
         for day in days
     ]
     n_final = sum("/final/" in url for url in urls)
-    print(
-        f"Fetching CHIRPS {start_time} -> {end_time} from {CHC_BASE}: "
-        f"{n_final} final, {len(days) - n_final} preliminary day(s)",
-        file=sys.stderr,
-    )
+    ranges = []
+    if n_final:
+        ranges.append(f"final {days[0]}..{days[n_final - 1]}")
+    if n_final < len(days):
+        ranges.append(f"preliminary {days[n_final]}..{days[-1]}")
+    products = ", ".join(ranges)
+    print(f"Fetching CHIRPS from {CHC_BASE}: {products}", file=sys.stderr)
 
     # Read and write a window of days at a time: about 2**25 values (128 MB of float32).
     out = kwargs["output"]
@@ -211,6 +213,7 @@ def fetch(start_time, end_time, bbox, workers, probe_latest, **kwargs):
                     Conventions="CF-1.13",
                     weather_skills_source="chirps",
                     retrieved_from=CHC_BASE,
+                    chirps_products=products,
                 )
                 stamp_cf_attrs(ds)
                 ds = prepare_dataset_output(stamp_data_interval(ds, period="1 day"))
