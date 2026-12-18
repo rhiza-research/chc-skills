@@ -159,9 +159,10 @@ def test_missing_file_raises(mod, monkeypatch, tmp_path):
 
 
 def test_missing_init_fails_before_download_and_lists_nearby(mod, monkeypatch, tmp_path, capsys):
-    pages = {
-        "07_day/global/archive": _archive_html(["20261029", "20261101", "20261108", "20261112"]),
-    }
+    stamps = ["20261029", "20261101", "20261108", "20261112"]
+    pages = {"07_day/global/archive": _archive_html(stamps)}
+    for stamp in stamps:
+        pages[f"07_day/global/archive/{stamp}"] = _init_html(stamp, ["pr"])
     monkeypatch.setattr(mod, "_chc_listing", lambda path: pages.get(path, ""))
 
     def fail_open(url: str):
@@ -184,6 +185,65 @@ def test_missing_init_fails_before_download_and_lists_nearby(mod, monkeypatch, t
     err = capsys.readouterr().err
     assert "init 2026-11-05" in err
     assert "2026-10-29, 2026-11-01, 2026-11-08, 2026-11-12" in err
+
+
+def test_nearest_inits_skip_inits_without_the_variable(mod, monkeypatch, tmp_path, capsys):
+    # 2026-11-04 and 2026-11-06 are published but lack tdps; they must not be suggested.
+    have_tdps = ["20261028", "20261102", "20261109"]
+    without = ["20261104", "20261105", "20261106"]
+    pages = {"07_day/global/archive": _archive_html(sorted(have_tdps + without))}
+    for stamp in have_tdps:
+        pages[f"07_day/global/archive/{stamp}"] = _init_html(stamp, ["pr", "tdps"])
+    for stamp in without:
+        pages[f"07_day/global/archive/{stamp}"] = _init_html(stamp, ["pr"])
+    monkeypatch.setattr(mod, "_chc_listing", lambda path: pages.get(path, ""))
+
+    with pytest.raises(SystemExit) as excinfo:
+        run_skill(
+            mod.fetch,
+            "--date",
+            "2026-11-05",
+            "--outlook",
+            "7d",
+            "-v",
+            "tdps",
+            "-o",
+            str(tmp_path / "x.zarr"),
+        )
+    assert excinfo.value.code == 1
+    err = capsys.readouterr().err
+    assert "nearest inits with tdps: 2026-10-28, 2026-11-02, 2026-11-09" in err
+    assert "2026-11-04" not in err and "2026-11-06" not in err
+
+
+def test_nearest_inits_none_found(mod, monkeypatch):
+    pages = {
+        "07_day/global/archive": _archive_html(["20261104", "20261106"]),
+        "07_day/global/archive/20261104": _init_html("20261104", ["pr"]),
+        "07_day/global/archive/20261106": _init_html("20261106", ["pr"]),
+    }
+    monkeypatch.setattr(mod, "_chc_listing", lambda path: pages.get(path, ""))
+    assert mod._nearest_inits_with("07_day", "7d", date(2026, 11, 5), ["tdps"]) == ([], None)
+
+
+def test_nearest_inits_stop_on_listing_error(mod, monkeypatch):
+    # CHC rate-limits (HTTP 429): keep what was found and report why the search stopped.
+    from weather_skills_core import DataError
+
+    pages = {
+        "07_day/global/archive": _archive_html(["20261102", "20261104"]),
+        "07_day/global/archive/20261104": _init_html("20261104", ["tdps"]),
+    }
+
+    def listing(path):
+        if path.endswith("20261102"):
+            raise DataError("CHC listing failed: HTTP 429 Too Many Requests")
+        return pages.get(path, "")
+
+    monkeypatch.setattr(mod, "_chc_listing", listing)
+    near, err = mod._nearest_inits_with("07_day", "7d", date(2026, 11, 5), ["tdps"])
+    assert near == [date(2026, 11, 4)]
+    assert "429" in err
 
 
 def test_init_without_the_variable_counts_as_missing(mod, monkeypatch):
@@ -282,3 +342,52 @@ def test_list_init_dates_parses_chc_index(mod, monkeypatch):
     )
     monkeypatch.setattr(mod, "_chc_listing", lambda path: html)
     assert mod._list_init_dates("07_day") == [date(2025, 12, 1), date(2025, 12, 8)]
+
+
+def _http_error(code):
+    import urllib.error
+
+    return urllib.error.HTTPError("u", code, "x", {}, None)
+
+
+class _Resp:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def read(self):
+        return b"ok"
+
+
+def test_chc_listing_retries_rate_limit_then_succeeds(monkeypatch):
+    m = load_skill("subc-mme-fetch", "fetch")
+    calls, waits = [], []
+
+    def fake_urlopen(req, **kw):
+        calls.append(req.full_url)
+        if len(calls) < 3:
+            raise _http_error(429)
+        return _Resp()
+
+    monkeypatch.setattr(m.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(m.time, "sleep", waits.append)
+    assert m._chc_listing("30_day/global/archive") == "ok"
+    assert waits == [2, 4]
+
+
+def test_chc_listing_gives_up_after_bounded_waits(monkeypatch):
+    from weather_skills_core import DataError
+
+    m = load_skill("subc-mme-fetch", "fetch")
+    waits = []
+
+    def always_429(req, **kw):
+        raise _http_error(429)
+
+    monkeypatch.setattr(m.urllib.request, "urlopen", always_429)
+    monkeypatch.setattr(m.time, "sleep", waits.append)
+    with pytest.raises(DataError, match="429"):
+        m._chc_listing("30_day/global/archive")
+    assert waits == [2, 4]

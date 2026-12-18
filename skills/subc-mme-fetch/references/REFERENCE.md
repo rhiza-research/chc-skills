@@ -41,8 +41,11 @@ Example origin URL:
 `https://data.chc.ucsb.edu/experimental/SubC/07_day/global/archive/20251201/mme_mean_pr_7d_20251201.nc`
 
 Before downloading, the skill reads the init folder's index and stops if any
-requested mean or anomaly file is missing, listing the nearest init folders
-from `{lead_folder}/global/archive/`.
+requested mean or anomaly file is missing. The error lists up to three inits
+either side whose folders hold every requested variable, checking at most 7
+published inits on each side (one request each; CHC rate-limits with HTTP 429).
+Each listing answered with 429 is retried after 2 s and then 4 s; if it still
+fails, the search stops early and the error says so.
 
 ## Variables
 
