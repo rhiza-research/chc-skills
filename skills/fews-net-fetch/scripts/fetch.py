@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import http.client
 import io
 import re
 import ssl
@@ -124,7 +125,13 @@ def _get(url: str, *, missing_ok: bool = False) -> bytes | None:
                 return None
             if exc.code not in (429, 500, 502, 503, 504) or pause is None:
                 raise DataError(f"{url}: HTTP {exc.code}") from None
-        except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+        # IncompleteRead: the server drops the connection partway through a 70 MB zip.
+        except (
+            urllib.error.URLError,
+            TimeoutError,
+            ConnectionError,
+            http.client.IncompleteRead,
+        ) as exc:
             if pause is None:
                 raise DataError(f"{url}: {getattr(exc, 'reason', exc)}") from None
         print(f"  retry {attempt + 1} for {url.rsplit('/', 1)[-1]} in {pause} s", file=sys.stderr)
@@ -197,10 +204,11 @@ def latest_dekad(product, region, season, var=None) -> tuple[int, int] | None:
 # --- decoding -----------------------------------------------------------------------------
 
 
-def _tif_member(zf: zipfile.ZipFile, ending: str) -> str:
-    names = [n for n in zf.namelist() if n.lower().endswith(ending)]
+def _tif_member(zf: zipfile.ZipFile, endings: tuple[str, ...]) -> str:
+    names = [n for n in zf.namelist() if n.lower().endswith(endings)]
     if not names:
-        raise DataError(f"no *{ending} in the zip (members: {', '.join(zf.namelist())})")
+        wanted = " or ".join(f"*{e}" for e in endings)
+        raise DataError(f"no {wanted} in the zip (members: {', '.join(zf.namelist())})")
     return names[0]
 
 
@@ -299,8 +307,14 @@ def _fetch_zip(product, region, season, year, dekad, var, variables, bbox, facto
     try:
         with zipfile.ZipFile(io.BytesIO(blob)) as zf:
             for v in variables:
-                ending = f"{LAYERS[v].code}.tif" if product == "wrsi" else "m.tif"
-                raw, lats, lons = read_window(zf.read(_tif_member(zf, ending)), bbox)
+                if product == "wrsi":
+                    endings = (f"{LAYERS[v].code}.tif",)
+                else:
+                    # The newest dekad's GeoTIFF carries an extra "m" (ea202634ltmeanm.tif);
+                    # earlier dekads are named after the zip (ea202628ltmean.tif).
+                    stem = _file(product, region, season, year, dekad, var).removesuffix(".zip")
+                    endings = (f"{stem}.tif", f"{stem}m.tif")
+                raw, lats, lons = read_window(zf.read(_tif_member(zf, endings)), bbox)
                 values, status = decode(v, raw)
                 values, la, lo = coarsen_block(values, lats, lons, factor)
                 if factor > 1:

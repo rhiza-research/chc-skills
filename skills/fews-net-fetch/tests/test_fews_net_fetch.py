@@ -74,7 +74,9 @@ def _ndvi_zip(year, dekad, suffix):
     a[:, :2] = 255
     a[0, 2] = 0
     a[20:, 20:] = 120
-    name = f"sa{year}{dekad:02d}{suffix}m.tif"
+    # Only the newest dekad carries the extra "m" in the GeoTIFF name.
+    m = "m" if (year, dekad) == (2026, 33) else ""
+    name = f"sa{year}{dekad:02d}{suffix}{m}.tif"
     return _zip({name: _tif(a, 0.0, 0.0, 0.25, "uint8", 255)})
 
 
@@ -191,6 +193,19 @@ def test_ndvi_scaling_bbox_and_coarsen(mod, server, tmp_path):
     assert c["longitude"].values[0] == pytest.approx(0.5)
 
 
+def test_ndvi_reads_both_member_names(mod, server, tmp_path):
+    # Older dekads hold ea/sa{YYYY}{DD}ltmean.tif; only the newest has ...ltmeanm.tif.
+    out = tmp_path / "a.zarr"
+    run_skill(
+        mod.fetch,
+        "--start-time", "2026-10-01", "--end-time", "2026-11-30",
+        "-v", "ndvi_anomaly", "--bbox", "0/0/-10/10", "-o", str(out),
+    )  # fmt: skip
+    ds = xr.open_zarr(out)
+    assert list(ds["dekad"].values) == [28, 29, 30, 31, 32, 33]
+    assert np.isfinite(ds["ndvi_anomaly"].isel(latitude=0, longitude=-1).values).all()
+
+
 def test_ndvi_anomaly_decoding(mod):
     raw = np.array([[0, 70, 100, 130, 255]], dtype="uint8")
     values, status = mod.decode("ndvi_anomaly", raw)
@@ -231,3 +246,27 @@ def test_east_season_url(mod, server, tmp_path):
     )  # fmt: skip
     url = next(u for u in server if u.endswith(".zip"))
     assert url.endswith("/east/dekadal/wrsi-chirps-etos/eastt/downloads/dekadal/w202631et.zip")
+
+
+def test_get_retries_a_dropped_download(mod, monkeypatch):
+    import http.client
+
+    reads = []
+
+    class Resp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            reads.append(1)
+            if len(reads) == 1:
+                raise http.client.IncompleteRead(b"partial", 100)
+            return b"whole"
+
+    monkeypatch.setattr(mod.urllib.request, "urlopen", lambda *a, **k: Resp())
+    monkeypatch.setattr(mod.time, "sleep", lambda s: None)
+    assert mod._get("https://example.org/ea202628ltmean.zip") == b"whole"
+    assert len(reads) == 2
