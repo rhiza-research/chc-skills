@@ -37,7 +37,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --outlook 7d|15d|30d --probe-latest 
 
 ### Notes
 - SubC publishes irregularly: the latest init can be weeks old with its window already over. Probe first and check the window covers the period you need.
-- An init or variable that is not published fails within seconds and lists the inits published either side. Not every init has every variable (recent inits can lack `tdps`); `--probe-latest VAR` finds the newest init that has `VAR`.
+- An init or variable that is not published fails within seconds and lists up to three inits either side that have every requested variable; rerun with one of those `--date` values. Not every init has every variable (recent inits can lack `tdps`); `--probe-latest VAR` finds the newest init that has `VAR`.
 - `pr` is already a total; do not convert it to totals again.
 - To mask to a country or basin, clip with its polygon after fetching.
 

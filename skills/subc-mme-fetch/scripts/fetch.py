@@ -18,6 +18,7 @@ from __future__ import annotations
 import re
 import ssl
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -80,19 +81,31 @@ def _tls_context() -> ssl.SSLContext:
     return ssl.create_default_context(cafile=certifi.where())
 
 
+# Waits before retrying a CHC listing answered with HTTP 429. CHC applies a short
+# burst limit and sends no Retry-After, so a few seconds is enough; keep it bounded.
+_RATE_LIMIT_WAITS = (2, 4)
+
+
 def _chc_listing(path: str) -> str:
     """HTML index of one CHC SubC folder, or "" when the folder does not exist."""
     url = f"{CHC_BASE}/{path}/"
     req = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
-    try:
-        with urllib.request.urlopen(req, timeout=_HTTP_TIMEOUT, context=_tls_context()) as resp:
-            return resp.read().decode("utf-8", "replace")
-    except urllib.error.HTTPError as exc:
-        if exc.code == 404:
-            return ""
-        raise DataError(f"CHC listing failed for {url!r}: HTTP {exc.code} {exc.reason}") from None
-    except urllib.error.URLError as exc:
-        raise DataError(f"CHC listing failed for {url!r}: {exc.reason}") from None
+    for wait in (*_RATE_LIMIT_WAITS, None):
+        try:
+            with urllib.request.urlopen(req, timeout=_HTTP_TIMEOUT, context=_tls_context()) as resp:
+                return resp.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return ""
+            if exc.code == 429 and wait is not None:
+                time.sleep(wait)
+                continue
+            raise DataError(
+                f"CHC listing failed for {url!r}: HTTP {exc.code} {exc.reason}"
+            ) from None
+        except urllib.error.URLError as exc:
+            raise DataError(f"CHC listing failed for {url!r}: {exc.reason}") from None
+    raise AssertionError("unreachable")
 
 
 def _object_key(folder: str, kind: str, var: str, lead_tag: str, init: date) -> str:
@@ -197,6 +210,41 @@ def _probe_latest(outlook: str, variables: list[str]) -> date | None:
     return None
 
 
+# Init folders read on each side of a missing init when looking for a replacement
+# (each is one request to CHC, which rate-limits with HTTP 429).
+_NEAREST_MAX_CHECKS = 7
+
+
+def _nearest_inits_with(
+    folder: str, lead_tag: str, init: date, variables: list[str], per_side: int = 3
+) -> tuple[list[date], str | None]:
+    """Up to ``per_side`` inits either side of ``init`` whose folders hold every variable.
+
+    Recent inits do not all carry the six variables, so a published init is not
+    enough: each candidate folder is checked, nearest first. Returns the inits
+    found and, if a listing failed part-way, its error (the search stops there).
+    """
+    try:
+        inits = _list_init_dates(folder)
+    except DataError as exc:
+        return [], str(exc)
+    sides = ([d for d in reversed(inits) if d < init], [d for d in inits if d > init])
+    found: list[date] = []
+    for side in sides:
+        hits = 0
+        for cand in side[:_NEAREST_MAX_CHECKS]:
+            try:
+                has = _init_has_files(folder, lead_tag, cand, variables)
+            except DataError as exc:
+                return sorted(found), str(exc)
+            if has:
+                found.append(cand)
+                hits += 1
+                if hits == per_side:
+                    break
+    return sorted(found), None
+
+
 def _resolve_vars(variable) -> list[str]:
     vars_wanted = list(dict.fromkeys(variable)) if variable else list(VARIABLES)
     unknown = [v for v in vars_wanted if v not in VARIABLES]
@@ -297,13 +345,21 @@ def fetch(date, outlook, bbox, variable, workers, probe_latest, **kwargs):
         raise UsageError("--workers must be >= 1")
 
     # Read the init folder's index before downloading: a missing init or variable
-    # fails at once and names the inits published either side.
+    # fails at once and names the nearest inits that do have every requested variable.
     if not _init_has_files(folder, lead_tag, init, vars_wanted):
-        inits = _list_init_dates(folder)
-        near = [d for d in inits if d < init][-3:] + [d for d in inits if d > init][:3]
+        wanted = "/".join(vars_wanted)
+        near, search_error = _nearest_inits_with(folder, lead_tag, init, vars_wanted)
+        if near:
+            suggestion = ", ".join(d.isoformat() for d in near)
+        elif search_error:
+            suggestion = "none found yet"
+        else:
+            suggestion = f"none within {_NEAREST_MAX_CHECKS} published inits either side"
+        if search_error:
+            suggestion += f" (search stopped early: {search_error})"
         raise DataError(
-            f"no SubC {outlook} {'/'.join(vars_wanted)} mean+anomaly files for init {init}; "
-            f"inits published nearby: {', '.join(d.isoformat() for d in near) or 'none'}. "
+            f"no SubC {outlook} {wanted} mean+anomaly files for init {init}; "
+            f"nearest inits with {wanted}: {suggestion}. "
             f"--probe-latest VAR prints the newest init that has VAR."
         )
 
