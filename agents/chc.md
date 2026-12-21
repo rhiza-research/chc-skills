@@ -71,7 +71,9 @@ weather-skills transforms and plotters when those are available (for example
   from a fresh OLR, precipitation or 850/200 hPa wind forecast of any global model. It is the computed
   counterpart of the NCICS figures.
   - Fetch the forecast first with weather-skills-fetchers `dynamical-fetch` and an
-    every-longitude bbox, e.g. `--bbox 16/-180/-16/180`:
+    every-longitude bbox, e.g. `--bbox 16/-180/-16/180`. The filter works on zonal wavenumbers,
+    so it needs the whole tropical belt; a regional box (Kenya, Africa) exits 2 even when the
+    question is about one region. Filter the belt, then narrow the output to the region:
     - OLR: `--dataset ecmwf-ifs-ens-forecast-46-day-daily-1-5-degree -v
       net_long_wave_radiation_flux_top_of_atmosphere`;
     - precipitation: `-v precipitation_surface` from the ECMWF 46-day dataset or AIFS,

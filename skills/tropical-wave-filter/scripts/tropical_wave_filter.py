@@ -490,9 +490,13 @@ def _forecast(ds, variable, field, lat_max, wind_daily_mean=False):
     lon = da.longitude.values
     spacing = np.diff(lon)
     if len(lon) < 2 or np.ptp(spacing) > 1e-3 or abs(len(lon) * spacing[0] - 360) > 1e-3:
+        covers = f"{np.min(lon):g}..{np.max(lon):g} ({len(lon)} points)" if len(lon) else "none"
         raise UsageError(
-            "the wavenumber-frequency filter needs every longitude on an evenly spaced grid; "
-            "re-fetch the forecast with --bbox 30/-180/-30/180 (or no --bbox)"
+            "the wavenumber-frequency filter needs every longitude on an evenly spaced grid, "
+            f"but the forecast's longitudes are {covers}; a regional box cannot be filtered. "
+            "Re-fetch the whole "
+            "tropical belt with --bbox 16/-180/-16/180 (or 31/-180/-31/180, or no --bbox), "
+            "filter it, then narrow the output to the region"
         )
     # Only the rows that can reach a kept 1.5 degree cell are read.
     rows = np.flatnonzero(np.abs(da.latitude.values) <= lat_max + GRID_RES)
@@ -1550,7 +1554,16 @@ def _parse_years(text):
 
 
 @weather_skill(name="tropical-wave-filter", version=_SKILL_VERSION)
-@weather_skill.argument("-i", "--input", type=Dataset("forecast"), required=True, dest="ds")
+@weather_skill.argument(
+    "-i",
+    "--input",
+    type=Dataset("forecast"),
+    required=True,
+    dest="ds",
+    help="Forecast Zarr covering the whole tropical belt: every longitude and at least 5S-5N "
+    "(fetch e.g. --bbox 16/-180/-16/180). A regional box exits 2: filter the belt, then narrow "
+    "the output to the region.",
+)
 @weather_skill.argument(
     "--variable",
     "-v",

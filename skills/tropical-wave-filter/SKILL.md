@@ -1,6 +1,6 @@
 ---
 name: tropical-wave-filter
-description: "Filter an OLR, precipitation or 850/200 hPa wind (u850, u200, v850) forecast from any global model (ECMWF IFS, AIFS, GEFS, GFS, ...; ensemble or deterministic, any grid, any step length) into convectively coupled equatorial waves (MJO, Kelvin, equatorial Rossby, MRG/TD) and a low-frequency band, for every member, with the padded wavenumber-frequency method of Janiga et al. (2018) on an observed lead-in and climatology (ERA5 for OLR and winds, IMERG Late for precipitation). With the MJO band it also writes an MJO check (westward and tight-band fields, net eastward variance against its observed normal), because the filter shows eastward bands even when the signal is not an MJO. Use when a task needs tropical wave forecasts, MJO-filtered OLR, rainfall or winds (e.g. the wave circulation, or v850 for MRG waves), Hovmöllers or local wave phase and amplitude (feed the output to plot-wave-hovmoller, plot-wave-phase, plot-precip-mjo-hovmoller or plot-precip-mjo-maps), or a rainfall-based MJO to compare between models."
+description: "Filter an OLR, precipitation or 850/200 hPa wind (u850, u200, v850) forecast from any global model (ECMWF IFS, AIFS, GEFS, GFS, ...; any grid, step length or ensemble size) into equatorial waves (MJO, Kelvin, equatorial Rossby, MRG/TD) and a low-frequency band, for every member, on an ERA5 (OLR, winds) or IMERG Late (precipitation) lead-in and climatology. The filter works on zonal wavenumbers, so the input must be the whole tropical belt: every longitude, at least 5S-5N (fetch --bbox 16/-180/-16/180). A regional box (Kenya, Africa, Indian Ocean) exits with an error; filter the belt, then narrow the output to the region. With the MJO band it also writes an MJO check (net eastward variance against its observed normal), since the filter shows eastward bands even when the signal is not an MJO. Use for tropical wave forecasts, MJO-filtered OLR, rainfall or winds, Hovmöllers, local wave phase and amplitude (the plot-wave-* and plot-precip-mjo-* skills), or a rainfall-based MJO to compare models."
 license: MIT
 compatibility: Requires Python 3.12 and uv. Reads the daily ERA5 OLR, ERA5 wind and IMERG archives from the public GCS bucket africa-forecasting-data (HTTPS), newer IMERG Late days and ERA5T-gap forecasts from dynamical.org, and (with --bias-correct) Planette's public S3 store; no credentials required.
 allowed-tools: Bash(uv run ${CLAUDE_SKILL_DIR}/scripts/tropical_wave_filter.py *)
@@ -10,7 +10,13 @@ metadata:
 
 # tropical-wave-filter
 
-Turns an OLR, precipitation or wind forecast into daily wave-filtered anomalies on the 1.5° grid, with the observed lead-in included.
+Turns an OLR, precipitation or wind forecast into daily wave-filtered anomalies on the 1.5° grid, with the observed lead-in included, using the padded wavenumber-frequency method of Janiga et al. (2018).
+
+> **Fetch the whole tropical belt, never a region.** The filter is a 2-D FFT over time and longitude: it separates the waves by zonal wavenumber and by direction (east or west), and those exist only on a full ring around the globe. So the forecast must hold:
+> - **every longitude**, on an evenly spaced grid covering all 360°;
+> - **at least 5S-5N**, and the latitudes you want out: `--lat-max` (default 15) keeps 15S-15N. Fetch `--bbox 16/-180/-16/180` (`31/-180/-31/180` for OLR or winds up to 30°).
+>
+> A box over Kenya, East Africa, Africa or the Indian Ocean exits 2, and cannot be made to work by padding or by joining regional pieces. For a regional question, filter the belt first, then narrow down afterwards: `plot-wave-phase --lon`, `plot-precip-mjo-maps --bbox` and the Hovmöller plots' `--highlight-lon` pick the region from the full output, and `clip-region` cuts the output Zarr. The skill reads its own observed lead-in and climatology; only the forecast needs fetching.
 
 ## Usage
 
@@ -21,8 +27,8 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/tropical_wave_filter.py -i FORECAST.zarr [-v 
 ```
 
 ### Arguments
-- `--input`, `-i` — one forecast (a scalar `time` init and a `step` lead dim), from any model, at **every longitude**.
-  - Fetch it with `dynamical-fetch` and a bbox that spans all longitudes, e.g. `--bbox 16/-180/-16/180` for 15°S–15°N (`31/-180/-31/180` for OLR or winds up to 30°).
+- `--input`, `-i` — one forecast (a scalar `time` init and a `step` lead dim), from any model, covering the **whole tropical belt: every longitude** and at least 5°S–5°N. A regional box exits 2 (see the note above).
+  - Fetch it with `dynamical-fetch` and a bbox that spans all longitudes, e.g. `--bbox 16/-180/-16/180` for 15°S–15°N (`31/-180/-31/180` for OLR or winds up to 30°). Don't pass a region's bbox, even when the question is about one region.
   - OLR: `-v net_long_wave_radiation_flux_top_of_atmosphere` from `ecmwf-ifs-ens-forecast-46-day-daily-1-5-degree`, or any model's OLR in `W m-2`.
   - Winds: `-v u` (and/or `-v v`) from the same ECMWF dataset; `dynamical-fetch` keeps the pressure-level dim, from which the skill picks 850 or 200 hPa.
   - Precipitation works from `ecmwf-ifs-ens-forecast-46-day-daily-1-5-degree`, `ecmwf-aifs-single-forecast`, `ecmwf-aifs-ens-forecast`, `noaa-gefs-forecast-35-day-0-5-degree-virtual`, `noaa-gfs-forecast` and others.
@@ -163,7 +169,7 @@ Net eastward variance is the main check:
 - Errors:
   - Too many days with missing observed cells (more than 1%), a missing archive year or hole, too few reforecast years, or an observation read failure (after retries for transient errors) exits 1.
   - A forecast with NaNs (still publishing) exits 1.
-  - A regional bbox, an uneven longitude grid, fewer than 2 whole UTC days, accumulated units, or `--bias-correct` on a non-ECMWF model exits 2.
+  - A regional bbox (anything short of every longitude), a forecast that misses part of 5S-5N, an uneven longitude grid, fewer than 2 whole UTC days, accumulated units, or `--bias-correct` on a non-ECMWF model exits 2. For a regional bbox, re-fetch the whole belt rather than retrying with other options.
 
 ### Is it an MJO?
 The MJO band keeps only eastward power, so it always shows eastward-moving bands.
