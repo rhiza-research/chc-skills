@@ -36,11 +36,9 @@ _SKILL_VERSION = "0.0.4"
 _ENV = "LANDSCAN_FILE"
 # landscan-global-2026.tif, or a cut-out such as landscan-global-2026-kenya.tif.
 _NAME_RE = re.compile(r"landscan-global-(\d{4})(?:-[a-z0-9_]+)?\.tif$", re.IGNORECASE)
-# Kenya cut from LandScan Global 2026 (CC BY 4.0), 6°N-6°S, 33-43.5°E: see data/README.md.
-_BUNDLED = Path(__file__).resolve().parents[1] / "data" / "landscan-global-2026-kenya.tif"
-_BUNDLED_BOX = (6.0, 33.0, -6.0, 43.5)  # N, W, S, E
 # The whole release as a Cloud-Optimized GeoTIFF in the public africa-forecasting-data bucket:
-# only the 512 x 512 tiles a --bbox touches are fetched (HTTP range reads).
+# only the 512 x 512 tiles a --bbox touches are fetched (HTTP range reads). The skill ships no
+# copy of the raster: see references/data.md.
 _REMOTE = "https://storage.googleapis.com/africa-forecasting-data/landscan/landscan-global-2026.tif"
 _EARTH_RADIUS_KM = 6371.0088
 _DOI = "https://doi.org/10.48690/LSG/0EXD-MK45"
@@ -148,8 +146,7 @@ def _write_area_geojson(path, keep, lat_edges, lon_edges, min_density, year):
     help=(
         "A LandScan Global release: the downloaded landscan-global-YYYY-assets.zip, the "
         "landscan-global-YYYY.tif inside it, or an https:// URL of that .tif. Default: "
-        f"${_ENV}; else the bundled 2026 Kenya cut-out when the box lies in 6N-6S, 33-43.5E; "
-        "else the hosted 2026 global file, read over HTTP."
+        f"${_ENV}, else the hosted 2026 global file, read over HTTP."
     ),
 )
 @weather_skill.argument(
@@ -267,11 +264,7 @@ def fetch(
     if source_file is None:
         source_file = os.environ.get(_ENV)
     if not source_file:
-        bn, bw, bs, be = _BUNDLED_BOX
-        if _BUNDLED.is_file() and south >= bs and north <= bn and west >= bw and east <= be:
-            source_file, source_label = str(_BUNDLED), "bundled Kenya cut-out "
-        else:
-            source_file, source_label = _REMOTE, "hosted "
+        source_file, source_label = _REMOTE, "hosted "
     gdal_path, year, member = _find_tif(source_file)
     remote = gdal_path.startswith("/vsicurl/")
 

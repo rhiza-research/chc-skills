@@ -168,8 +168,7 @@ weather-skills transforms and plotters when those are available (for example
   countries, and landmarks still go to `resolve-region`. Bare "Tana River" is
   ambiguous; ask. Other basins are not bundled: ask for a boundary file.
 - **`cropland-fetch`** reads the Global Synergy Cropland Map (cropland around 2010, 15″,
-  ~500 m) for any `--bbox` with no setup (Kenya from a bundled file, elsewhere from the
-  hosted global file), with `--mask-geojson` from `resolve-chc-region Kenya --geojson`
+  ~500 m) for any `--bbox` with no setup (read from the hosted global file), with `--mask-geojson` from `resolve-chc-region Kenya --geojson`
   and `--resolution` to aggregate onto a coarser grid. It writes `cropland_fraction`
   (0–1, not percent) and `cropland_area` (km² per cell). When a map should show where
   crops are grown, add it as a second `plot` input and draw `cropland_fraction` contours
@@ -180,8 +179,8 @@ weather-skills transforms and plotters when those are available (for example
   crop.geojson`; the polygon follows the rain grid's cells, so exactly the cells with at
   least that much cropland are kept. Ask for or state the threshold.
 - **`landscan-population-fetch`** reads LandScan Global 2026 population (30″, ~1 km)
-  for any `--bbox` with no setup (Kenya from a bundled file, elsewhere from the hosted
-  global file; `--source-file` for another year), with `--mask-geojson` from `resolve-chc-region Kenya
+  for any `--bbox` with no setup (read from the hosted global file; `--source-file` for
+  another year), with `--mask-geojson` from `resolve-chc-region Kenya
   --geojson` and `--resolution` to sum onto a coarser grid. It writes `population`
   (people per cell), `population_density` (km-2) and `population_density_log10`.
   When a map should show where people live, add it as a second `plot` input and draw
