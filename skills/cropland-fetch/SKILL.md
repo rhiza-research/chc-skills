@@ -1,8 +1,8 @@
 ---
 name: cropland-fetch
-description: "Read the Global Synergy Cropland Map (Lu et al. 2020; cropland around 2010, 15 arc-second, ~500 m) for a box, optionally masked to a boundary such as Kenya and aggregated to a coarser grid, as a weather-skills gridded Zarr: the fraction of land under cropland and the cropland area (km²) per cell. Use when a map should show where crops are grown, e.g. overlaying cropland contours or shading on a rainfall, drought or onset map, or totalling cropland in a region. Works anywhere with no setup: Kenya comes from a bundled cut-out, other areas from the hosted global file (only the tiles the box touches)."
+description: "Read the Global Synergy Cropland Map (Lu et al. 2020; cropland around 2010, 15 arc-second, ~500 m) for a box, optionally masked to a boundary such as Kenya and aggregated to a coarser grid, as a weather-skills gridded Zarr: the fraction of land under cropland and the cropland area (km²) per cell. Use when a map should show where crops are grown, e.g. overlaying cropland contours or shading on a rainfall, drought or onset map, or totalling cropland in a region. Works anywhere with no setup: reads only the tiles the box touches from the hosted global file."
 license: MIT
-compatibility: Requires Python 3.12 and uv. Reads GeoTIFFs with rasterio. Boxes inside 6°N–6°S, 33–43.5°E (Kenya) read a bundled file offline; other boxes read the hosted global file over HTTPS from storage.googleapis.com (public, no credentials). Set CROPLAND_FILE (optional) to the path of a local copy of the map to read it instead.
+compatibility: Requires Python 3.12, uv and network access. Reads GeoTIFFs with rasterio, by default the hosted global file over HTTPS from storage.googleapis.com (public, no credentials). Set CROPLAND_FILE (optional) to the path of a local copy of the map to work offline.
 allowed-tools: Bash(uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py *)
 metadata:
   catalog-group: fetchers
@@ -15,11 +15,10 @@ Reads the Global Synergy Cropland Map for a box and writes it as a gridded Zarr 
 The map fuses several satellite cropland maps with national and subnational crop-area statistics (the SASAM method) into one estimate of cropland around 2010, the share of each ~500 m cell that is cropland. It is a static map, not a seasonal or yearly product: use it for where cropping happens, not what was planted in a given season.
 
 Where the data comes from, first match wins:
-1. `--source-file`, then `$CROPLAND_FILE`: a local copy of `Global-cropland-percentage-map.tif` (offline work outside Kenya).
-2. The bundled cut-out, when `--bbox` lies inside 6°N–6°S, 33–43.5°E (Kenya and its borders). Offline.
-3. The hosted global file (a Cloud-Optimized GeoTIFF in the public `africa-forecasting-data` bucket), read over HTTPS: only the tiles the box touches are fetched. No credentials.
+1. `--source-file`, then `$CROPLAND_FILE`: a local copy of the map (offline work).
+2. The hosted global file (a Cloud-Optimized GeoTIFF in the public `africa-forecasting-data` bucket), read over HTTPS: only the tiles the box touches are fetched. No credentials.
 
-stderr names the source used (`bundled Kenya cut-out`, `hosted`, or the local file).
+stderr names the source used (`hosted`, or the local file).
 
 ## Usage
 
@@ -34,7 +33,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py (--bbox N/W/S/E [--resolution DEG] |
 - `--mask-geojson` — boundary polygon; cells whose centres fall outside become NaN, at native resolution before the output grid aggregates, so a coarse border cell counts only the cropland inside. Kenya: `resolve-chc-region Kenya --geojson kenya.geojson`.
 - `--area-geojson` — also write the output cells with `cropland_fraction >= --min-fraction` as one polygon GeoJSON (a `FeatureCollection`), for `clip-region --geojson`. See "Clipping a field to agricultural areas" under Details.
 - `--min-fraction` — the cropland fraction a cell needs to be in `--area-geojson`, `0`–`1`. Default `0.3` (at least 30% of the cell's land is cropland).
-- `--source-file` — a copy of `Global-cropland-percentage-map.tif` (from Harvard Dataverse, doi:10.7910/DVN/ZWSFAA), a path or an `https://` URL. Default: `$CROPLAND_FILE`, else the bundled or hosted file (above).
+- `--source-file` — a copy of `Global-cropland-percentage-map.tif` (from Harvard Dataverse, doi:10.7910/DVN/ZWSFAA), a path or an `https://` URL. Default: `$CROPLAND_FILE`, else the hosted file (above).
 - `--probe-latest` — print `none` and exit, no `-o`: the map is static. Takes no value.
 - `--output`, `-o` — output Zarr.
 
@@ -92,6 +91,6 @@ Cropland as a map of its own: a `heatmap` of `cropland_fraction` on its own `col
 - Hosted file: `... is not available` (moved or not published; pass `--source-file`) or `network error reading ...` (retry; GDAL already retries 3 times) — exit 1.
 
 ### Reading and data files
-- Reads one window of the raster. Kenya from the bundled file takes ~10–25 s at native resolution, most of it the `--mask-geojson` test on ~5 million cells. From the hosted file a read downloads the compressed 512 × 512 tiles (~2.1°) the box touches: ~3.7 MB for Kenya, ~94 MB for Africa.
+- Reads one window of the raster. From the hosted file a read downloads the compressed 512 × 512 tiles (~2.1°) the box touches: ~3.7 MB for Kenya, ~94 MB for Africa. Kenya at native resolution with `--mask-geojson` takes ~10–25 s more, most of it the mask test on ~5 million cells.
 - The companion `Global-cropland-confidence.tif` (agreement among the input maps) is not read.
-- Data provenance, licence and how the bundled and hosted files were built: `data/README.md`.
+- Data provenance, licence and how the hosted file was built: `references/data.md`.

@@ -140,24 +140,17 @@ def test_env_var_source(tmp_path, mod, monkeypatch):
         assert ds["time"].values[0] == np.datetime64("2025-01-01", "ns")
 
 
-def test_default_reads_bundled_kenya(tmp_path, mod, monkeypatch, capsys):
+def test_default_reads_hosted_global(tmp_path, mod, monkeypatch, capsys):
+    # The skill ships no raster: with no --source-file or env var, every box (Kenya included)
+    # reads the hosted global COG. A local tile stands in for it.
     monkeypatch.delenv("LANDSCAN_FILE", raising=False)
-    monkeypatch.setattr(mod, "_REMOTE", "https://example.invalid/landscan-global-2026.tif")
-    ds = fetch_default(mod, tmp_path, "--bbox", "-1/36.5/-1.5/37", "--resolution", "0.25")
-    assert "bundled Kenya cut-out" in capsys.readouterr().err
-    assert ds.sizes == {"time": 1, "latitude": 2, "longitude": 2}
-    assert float(ds["population"].sum()) > 1e6  # Nairobi and surroundings
-    assert ds.attrs["license"].startswith("CC BY 4.0")
-
-
-def test_default_outside_kenya_reads_hosted_global(tmp_path, mod, monkeypatch, capsys):
-    monkeypatch.delenv("LANDSCAN_FILE", raising=False)
-    # Stand-in for the hosted global COG: a local tile outside the bundled box (west of 33°E).
-    tile = write_tif(tmp_path / "landscan-global-2026.tif", west=31.0)
+    tile = write_tif(tmp_path / "landscan-global-2026.tif")
     monkeypatch.setattr(mod, "_REMOTE", str(tile))
-    ds = fetch_default(mod, tmp_path, "--bbox", "5/32/4/32.5")
+    ds = fetch_default(mod, tmp_path, "--bbox", "5/34/4/34.5")
     assert "hosted" in capsys.readouterr().err
     assert float(ds["population"].sum()) == pytest.approx(5 * 120 * 60)
+    assert ds["time"].values[0] == np.datetime64("2026-01-01", "ns")
+    assert ds.attrs["license"].startswith("CC BY 4.0")
 
 
 def fetch_default(mod, tmp_path, *argv):

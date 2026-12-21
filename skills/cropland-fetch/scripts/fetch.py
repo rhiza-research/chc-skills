@@ -34,11 +34,9 @@ _SKILL_VERSION = "0.0.4"
 #   one `time` = 2010-01-01, the map's reference year.
 _ENV = "CROPLAND_FILE"
 _YEAR = 2010
-# Kenya cut from the 2010 map (CC0), 6°N-6°S, 33-43.5°E: see data/README.md.
-_BUNDLED = Path(__file__).resolve().parents[1] / "data" / "global-synergy-cropland-2010-kenya.tif"
-_BUNDLED_BOX = (6.0, 33.0, -6.0, 43.5)  # N, W, S, E
 # The whole map as a Cloud-Optimized GeoTIFF in the public africa-forecasting-data bucket:
-# only the 512 x 512 tiles a --bbox touches are fetched (HTTP range reads).
+# only the 512 x 512 tiles a --bbox touches are fetched (HTTP range reads). The skill ships no
+# copy of the map: see references/data.md.
 _REMOTE = (
     "https://storage.googleapis.com/africa-forecasting-data/cropland/"
     "global-synergy-cropland-2010.tif"
@@ -109,8 +107,7 @@ def _write_area_geojson(path, keep, lat_edges, lon_edges, min_fraction):
     help=(
         "A copy of Global-cropland-percentage-map.tif (Harvard Dataverse "
         "doi:10.7910/DVN/ZWSFAA), a path or an https:// URL. Default: "
-        f"${_ENV}; else the bundled Kenya cut-out when the box lies in 6N-6S, 33-43.5E; "
-        "else the hosted global file, read over HTTP."
+        f"${_ENV}, else the hosted global file, read over HTTP."
     ),
 )
 @weather_skill.argument(
@@ -229,11 +226,7 @@ def fetch(
     if source_file is None:
         source_file = os.environ.get(_ENV)
     if not source_file:
-        bn, bw, bs, be = _BUNDLED_BOX
-        if _BUNDLED.is_file() and south >= bs and north <= bn and west >= bw and east <= be:
-            source_file, source_label = str(_BUNDLED), "bundled Kenya cut-out "
-        else:
-            source_file, source_label = _REMOTE, "hosted "
+        source_file, source_label = _REMOTE, "hosted "
     remote = source_file.startswith(("http://", "https://"))
     if remote:
         gdal_path, member = f"/vsicurl/{source_file}", source_file.rsplit("/", 1)[-1]

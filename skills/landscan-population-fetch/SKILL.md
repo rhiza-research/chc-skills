@@ -1,8 +1,8 @@
 ---
 name: landscan-population-fetch
-description: "Read LandScan Global ambient population (ORNL, 30 arc-second, ~1 km) for a box, optionally masked to a boundary such as Kenya and summed to a coarser grid, as a weather-skills gridded Zarr: people per cell, people per km² and log10 of that density. Use when a map should show where people live, e.g. overlaying population or density contours on a rainfall, flood or heat map, or counting people in a region. Works anywhere with no setup: Kenya comes from a bundled cut-out, other areas from the hosted global file (only the tiles the box touches)."
+description: "Read LandScan Global ambient population (ORNL, 30 arc-second, ~1 km) for a box, optionally masked to a boundary such as Kenya and summed to a coarser grid, as a weather-skills gridded Zarr: people per cell, people per km² and log10 of that density. Use when a map should show where people live, e.g. overlaying population or density contours on a rainfall, flood or heat map, or counting people in a region. Works anywhere with no setup: reads only the tiles the box touches from the hosted global file."
 license: MIT
-compatibility: Requires Python 3.12 and uv. Reads LandScan GeoTIFFs with rasterio. Boxes inside 6°N–6°S, 33–43.5°E (Kenya) read a bundled file offline; other boxes read the hosted global file over HTTPS from storage.googleapis.com (public, no credentials). Set LANDSCAN_FILE (optional) to the path of a local LandScan release to read it instead.
+compatibility: Requires Python 3.12, uv and network access. Reads LandScan GeoTIFFs with rasterio, by default the hosted global file over HTTPS from storage.googleapis.com (public, no credentials). Set LANDSCAN_FILE (optional) to the path of a local LandScan release to work offline or read another year.
 allowed-tools: Bash(uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py *)
 metadata:
   catalog-group: fetchers
@@ -13,11 +13,10 @@ metadata:
 Reads the LandScan Global population raster for a box and writes it as a gridded Zarr that `plot` and the other weather skills read like any other field.
 
 Where the data comes from, first match wins:
-1. `--source-file`, then `$LANDSCAN_FILE`: a local release (another year, or offline work outside Kenya).
-2. The bundled LandScan 2026 cut-out, when `--bbox` lies inside 6°N–6°S, 33–43.5°E (Kenya and its borders). Offline.
-3. The hosted LandScan 2026 global file (a Cloud-Optimized GeoTIFF in the public `africa-forecasting-data` bucket), read over HTTPS: only the tiles the box touches are fetched. No credentials.
+1. `--source-file`, then `$LANDSCAN_FILE`: a local release (another year, or offline work).
+2. The hosted LandScan 2026 global file (a Cloud-Optimized GeoTIFF in the public `africa-forecasting-data` bucket), read over HTTPS: only the tiles the box touches are fetched. No credentials.
 
-stderr names the source used (`bundled Kenya cut-out`, `hosted`, or the local file).
+stderr names the source used (`hosted`, or the local file).
 
 ## Usage
 
@@ -32,7 +31,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py (--bbox N/W/S/E [--resolution DEG] |
 - `--mask-geojson` — boundary polygon; cells whose centres fall outside become NaN, at native resolution before the output grid sums, so a coarse border cell holds only the people inside. Kenya: `resolve-chc-region Kenya --geojson kenya.geojson`.
 - `--area-geojson` — also write the output cells with `population_density >= --min-density` as one polygon GeoJSON (a `FeatureCollection`), for `clip-region --geojson`. See "Clipping a field to populated areas" under Details.
 - `--min-density` — people per km² a cell needs to be in `--area-geojson`. Default `100`.
-- `--source-file` — a LandScan release: the downloaded `landscan-global-YYYY-assets.zip`, the `landscan-global-YYYY.tif` in it (keep the file name: the year is read from it), or an `https://` URL of such a `.tif`. Default: `$LANDSCAN_FILE`, else the bundled or hosted 2026 file (above).
+- `--source-file` — a LandScan release: the downloaded `landscan-global-YYYY-assets.zip`, the `landscan-global-YYYY.tif` in it (keep the file name: the year is read from it), or an `https://` URL of such a `.tif`. Default: `$LANDSCAN_FILE`, else the hosted 2026 file (above).
 - `--probe-latest` — print `none` and exit, no `-o`: LandScan is a yearly release, not a live feed. Takes no value.
 - `--output`, `-o` — output Zarr.
 
@@ -46,7 +45,7 @@ Gridded `(time, latitude, longitude)`, latitude south to north, one `time` = 1 J
 - stderr gives the grid size, cell size and total population.
 
 ### Notes
-- Only the 2026 release is bundled and hosted. For another year, download it (free account) from https://landscan.ornl.gov/ and pass `--source-file`.
+- Only the 2026 release is hosted. For another year, download it (free account) from https://landscan.ornl.gov/ and pass `--source-file`.
 
 ### Example
 With `kenya.geojson` from `resolve-chc-region Kenya --geojson kenya.geojson`:
@@ -92,5 +91,5 @@ Population as a map of its own: a `heatmap` of `population_density_log10` on its
 - Hosted file: `... is not available` (moved or not published; pass `--source-file`) or `network error reading ...` (retry; GDAL already retries 3 times) — exit 1.
 
 ### Reading and data files
-- Reads one window of the raster. Kenya from the bundled file takes a few seconds. From the hosted file, a read downloads the compressed 512 × 512 tiles (~4.3°) the box touches: ~0.8 MB around Nairobi, ~1.8 MB for all of Kenya, ~21 MB for Africa. A local zip is decompressed on read (~15 s for Kenya).
-- Data provenance, licence and how the bundled and hosted files were built: `data/README.md`.
+- Reads one window of the raster. From the hosted file, a read downloads the compressed 512 × 512 tiles (~4.3°) the box touches: ~0.8 MB around Nairobi, ~1.8 MB for all of Kenya, ~21 MB for Africa. A local zip is decompressed on read (~15 s for Kenya).
+- Data provenance, licence and how the hosted file was built: `references/data.md`.

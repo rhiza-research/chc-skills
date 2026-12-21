@@ -141,21 +141,13 @@ def test_mask_geojson(tmp_path, mod):
     assert np.isnan(frac.sel(longitude=slice(34.01, 35)).values).all()
 
 
-def test_default_reads_bundled_kenya(tmp_path, mod, monkeypatch, capsys):
+def test_default_reads_hosted_file(tmp_path, mod, monkeypatch, capsys):
+    # The skill ships no raster: with no --source-file or env var, every box (Kenya included)
+    # reads the hosted global COG. A local tile stands in for it.
     monkeypatch.delenv("CROPLAND_FILE", raising=False)
-    monkeypatch.setattr(mod, "_REMOTE", "https://example.invalid/crop.tif")
-    ds = fetch(mod, tmp_path / "o.zarr", "--bbox", "1.25/34.75/0.75/35.25", "--resolution", "0.25")
-    assert "bundled Kenya cut-out" in capsys.readouterr().err
-    assert ds.sizes == {"time": 1, "latitude": 2, "longitude": 2}
-    # Trans Nzoia / Kitale farmland.
-    assert float(ds["cropland_fraction"].mean()) > 0.3
-
-
-def test_default_outside_kenya_reads_hosted(tmp_path, mod, monkeypatch, capsys):
-    monkeypatch.delenv("CROPLAND_FILE", raising=False)
-    tile = write_tif(tmp_path / "crop.tif", west=31.0)
+    tile = write_tif(tmp_path / "crop.tif")
     monkeypatch.setattr(mod, "_REMOTE", str(tile))
-    ds = fetch(mod, tmp_path / "o.zarr", "--bbox", "5/32/4/32.5")
+    ds = fetch(mod, tmp_path / "o.zarr", "--bbox", "5/34/4/34.5")
     assert "hosted" in capsys.readouterr().err
     assert ds.sizes == {"time": 1, "latitude": 240, "longitude": 120}
 
