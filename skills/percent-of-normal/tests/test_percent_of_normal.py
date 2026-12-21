@@ -18,8 +18,8 @@ def mod():
 def _pair(tmp_path, a=3.0, b=4.0, units_b="mm", attrs_b=None):
     da = make_forecast(n_step=2, fill=a)
     db = make_forecast(n_step=2, fill=b)
-    db["tp"].attrs["units"] = units_b
-    db["tp"].attrs.update(attrs_b or {})
+    db["precip"].attrs["units"] = units_b
+    db["precip"].attrs.update(attrs_b or {})
     return str(write_zarr(da, tmp_path / "a.zarr")), str(write_zarr(db, tmp_path / "b.zarr"))
 
 
@@ -37,8 +37,8 @@ def _refused(mod, tmp_path, *args):
 def test_percent_and_attrs(mod, tmp_path):
     a, b = _pair(tmp_path)
     res = _run(mod, tmp_path / "o.zarr", "-i", a, "-i", b)
-    np.testing.assert_allclose(res["tp"].values, 75.0)
-    attrs = res["tp"].attrs
+    np.testing.assert_allclose(res["precip"].values, 75.0)
+    attrs = res["precip"].attrs
     assert attrs["units"] == "%"
     assert attrs["long_name"] == "Total precipitation percent of normal"
     assert "standard_name" not in attrs
@@ -49,7 +49,7 @@ def test_percent_and_attrs(mod, tmp_path):
 def test_normal_converted_to_field_units(mod, tmp_path):
     a, b = _pair(tmp_path, a=3.0, b=0.004, units_b="m")
     res = _run(mod, tmp_path / "o.zarr", "-i", a, "-i", b)
-    np.testing.assert_allclose(res["tp"].values, 75.0)
+    np.testing.assert_allclose(res["precip"].values, 75.0)
 
 
 def test_climatology_broadcasts_over_time(mod, tmp_path):
@@ -64,14 +64,14 @@ def test_climatology_broadcasts_over_time(mod, tmp_path):
 def test_zero_normal_is_nan(mod, tmp_path):
     a, b = _pair(tmp_path, b=0.0)
     res = _run(mod, tmp_path / "o.zarr", "-i", a, "-i", b)
-    assert np.isnan(res["tp"].values).all()
+    assert np.isnan(res["precip"].values).all()
 
 
 @pytest.mark.parametrize("floor,masked", [("1 mm", False), ("5 mm", True), ("0.005 m", True)])
 def test_min_normal_masks_dry_cells(mod, tmp_path, floor, masked):
     a, b = _pair(tmp_path)  # normal = 4 mm
     res = _run(mod, tmp_path / "o.zarr", "-i", a, "-i", b, "--min-normal", floor)
-    assert np.isnan(res["tp"].values).all() == masked
+    assert np.isnan(res["precip"].values).all() == masked
 
 
 def test_min_normal_bad_units(mod, tmp_path):
@@ -92,7 +92,7 @@ def test_rate_against_total_refused(mod, tmp_path):
 
 def test_totals_over_different_periods_refused(mod, tmp_path):
     da = make_forecast(n_step=2, fill=3.0)
-    da["tp"].attrs["aggregation_period"] = "7 day"
+    da["precip"].attrs["aggregation_period"] = "7 day"
     a = str(write_zarr(da, tmp_path / "a7.zarr"))
     _, b = _pair(tmp_path, attrs_b={"aggregation_period": "1 day"})
     _refused(mod, tmp_path, "-i", a, "-i", b)
@@ -101,11 +101,11 @@ def test_totals_over_different_periods_refused(mod, tmp_path):
 @pytest.mark.parametrize("period_b", ["7 day", "1 week"])
 def test_totals_same_period(mod, tmp_path, period_b):
     da = make_forecast(n_step=2, fill=3.0)
-    da["tp"].attrs["aggregation_period"] = "7 day"
+    da["precip"].attrs["aggregation_period"] = "7 day"
     a = str(write_zarr(da, tmp_path / "a7.zarr"))
     _, b = _pair(tmp_path, attrs_b={"aggregation_period": period_b})
     res = _run(mod, tmp_path / "o.zarr", "-i", a, "-i", b)
-    np.testing.assert_allclose(res["tp"].values, 75.0)
+    np.testing.assert_allclose(res["precip"].values, 75.0)
 
 
 def test_temperature_refused(mod, tmp_path):

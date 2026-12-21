@@ -16,7 +16,7 @@ def mod():
 def _daily_rate_forecast(tmp_path, n_step=20, fill=2.0):
     ds = make_forecast(n_step=n_step, members=2, fill=fill)
     ds = ds.assign_coords(step=ds["step"] - np.timedelta64(1, "D"))  # leads 0..n-1 day
-    ds["tp"].attrs.update(units="mm day-1", long_name="Total precipitation rate")
+    ds["precip"].attrs.update(units="mm day-1", long_name="Total precipitation rate")
     return write_zarr(ds, tmp_path / "fc.zarr")
 
 
@@ -29,10 +29,10 @@ def test_single_window_rate_to_total(mod, tmp_path):
     inp = _daily_rate_forecast(tmp_path)
     res = _run(mod, inp, tmp_path / "a.zarr", "--from", "4 day", "--to", "18 day")
     assert res.sizes["step"] == 1
-    assert res["tp"].attrs["units"] == "mm"
-    np.testing.assert_allclose(res["tp"].values, 28.0)
-    assert res["tp"].attrs["aggregation_period"] == "14 day"
-    assert res["tp"].attrs["cell_methods"].endswith("step: sum")
+    assert res["precip"].attrs["units"] == "mm"
+    np.testing.assert_allclose(res["precip"].values, 28.0)
+    assert res["precip"].attrs["aggregation_period"] == "14 day"
+    assert res["precip"].attrs["cell_methods"].endswith("step: sum")
     assert res["step"].values[0] == np.timedelta64(4, "D")
 
 
@@ -40,19 +40,19 @@ def test_back_to_back_and_rolling(mod, tmp_path):
     inp = _daily_rate_forecast(tmp_path, n_step=21)
     weekly = _run(mod, inp, tmp_path / "w.zarr", "--length", "7 day")
     assert weekly.sizes["step"] == 3
-    np.testing.assert_allclose(weekly["tp"].values, 14.0)
+    np.testing.assert_allclose(weekly["precip"].values, 14.0)
     rolling = _run(mod, inp, tmp_path / "r.zarr", "--length", "7 day", "--stride", "1 day")
     assert rolling.sizes["step"] == 15
-    assert rolling["tp"].attrs["data_interval"] == "1 day"
+    assert rolling["precip"].attrs["data_interval"] == "1 day"
 
 
 def test_cumulative_is_running_total(mod, tmp_path):
     inp = _daily_rate_forecast(tmp_path, n_step=5)
     res = _run(mod, inp, tmp_path / "c.zarr", "--cumulative")
-    vals = res["tp"].isel(number=0, latitude=0, longitude=0).values
+    vals = res["precip"].isel(number=0, latitude=0, longitude=0).values
     np.testing.assert_allclose(vals, [2, 4, 6, 8, 10])
     assert "step_bounds" in res.coords
-    assert "aggregation_period" not in res["tp"].attrs
+    assert "aggregation_period" not in res["precip"].attrs
 
 
 def test_amounts_are_summed(mod, tmp_path):
