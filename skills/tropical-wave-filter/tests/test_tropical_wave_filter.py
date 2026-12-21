@@ -28,15 +28,16 @@ def mod(monkeypatch):
     def fake_store():
         return None, LAST_DAY
 
-    def fake_block(da, b, n_days, workers):
-        calls.append(b)
-        lats, lons = m._grid(m.IMERG_LAT_MAX)
+    def fake_block(da, b, n_days, workers, extent):
+        calls.append((b, extent))
+        # drawn on the widest grid, so every extent sees the same values in the same cells
+        lats, lons = m._grid(max(m.IMERG_LAT_EXTENTS))
         times = pd.date_range(m._block_start(b), periods=n_days, freq="D")
         doy = times.day_of_year.values[:, None, None]
         rng = np.random.default_rng(b)
         x = 5 + 2 * np.cos(2 * np.pi * doy / 365.25) + rng.gamma(1.0, 1.0, (n_days, len(lats), 240))
         x = x + m.TEST_SIGNAL(times, lons)[:, None, :]
-        return x.astype(np.float32)
+        return x[:, np.abs(lats) <= extent + 1e-6].astype(np.float32)
 
     m.TEST_SIGNAL = lambda times, lons: np.zeros((len(times), len(lons)))
     monkeypatch.setattr(m, "_imerg_store", fake_store)
@@ -238,9 +239,10 @@ def test_init_beyond_imerg(mod, tmp_path):
     assert exc.value.code == 1
 
 
-def _write_archive(mod, tmp_path, years):
-    """Yearly archive files (imerg_late_<YYYY>.nc) built from the fake dynamical record."""
-    folder = tmp_path / "archive"
+def _write_archive(mod, tmp_path, years, extent=30.0):
+    """Yearly archive files (imerg_late_<YYYY>.nc) built from the fake dynamical record, out to
+    `extent` degrees of latitude (30: the current archive; 15: copies from before 2026-12-21)."""
+    folder = tmp_path / f"archive{int(extent)}"
     folder.mkdir()
     obs = mod._read_imerg(
         pd.Timestamp(f"{years[0]}-01-01"),
@@ -248,6 +250,7 @@ def _write_archive(mod, tmp_path, years):
         "dynamical",
         tmp_path / "build-cache",
         1,
+        extent,
     )
     for year in years:
         da = obs.sel(time=str(year)).rename("precip")
@@ -261,11 +264,71 @@ def test_archive_then_dynamical(mod, tmp_path):
     folder = _write_archive(mod, tmp_path, range(2020, 2026))
     mod.calls.clear()
     a = _run(mod, tmp_path, inp, tmp_path / "a.zarr", source=folder)
-    # 2020-2025 come from the archive; only the blocks holding 2026 days are read
-    starts = [mod._block_start(b) for b in mod.calls]
+    # 2020-2025 come from the 30S-30N archive; only the blocks holding 2026 days are read,
+    # and only out to 15 degrees (the default --lat-max)
+    starts = [mod._block_start(b) for b, _ in mod.calls]
     assert starts and min(starts) >= pd.Timestamp("2025-12-01")
+    assert {extent for _, extent in mod.calls} == {15.0}
     b = _run(mod, tmp_path, inp, tmp_path / "b.zarr")
     np.testing.assert_allclose(a.precip_mjo.values, b.precip_mjo.values, atol=1e-4)
+
+
+WIDE_LATS = tuple(np.linspace(31.5, -31.5, 15))
+
+
+def test_precip_lat_max_30(mod, tmp_path):
+    inp = _forecast(tmp_path, lats=WIDE_LATS)
+    folder = _write_archive(mod, tmp_path, range(2020, 2026))
+    mod.calls.clear()
+    wide = _run(mod, tmp_path, inp, tmp_path / "wide.zarr", "--lat-max", "30", source=folder)
+    assert float(wide.latitude.min()) == -30.0 and float(wide.latitude.max()) == 30.0
+    assert {extent for _, extent in mod.calls} == {30.0}
+    # the filter works row by row, so the rows within 15 degrees match a --lat-max 15 run
+    narrow = _run(mod, tmp_path, inp, tmp_path / "narrow.zarr", source=folder)
+    np.testing.assert_allclose(
+        wide.precip_mjo.sel(latitude=narrow.latitude).values,
+        narrow.precip_mjo.values,
+        atol=1e-4,
+    )
+
+
+def test_old_15_degree_archive(mod, tmp_path):
+    """A 15S-15N archive still serves --lat-max 15 or less; a wider run exits 1."""
+    folder = _write_archive(mod, tmp_path, range(2020, 2026), extent=15.0)
+    _run(mod, tmp_path, _forecast(tmp_path), tmp_path / "a.zarr", source=folder)
+    with pytest.raises(SystemExit) as exc:
+        _run(
+            mod,
+            tmp_path,
+            _forecast(tmp_path, lats=WIDE_LATS),
+            tmp_path / "b.zarr",
+            "--lat-max",
+            "20",
+            source=folder,
+        )
+    assert exc.value.code == 1
+
+
+def test_narrow_cached_archive_downloaded_again(mod, tmp_path, monkeypatch):
+    """A cached 15S-15N year is downloaded again once when a run needs 30S-30N."""
+    old = _write_archive(mod, tmp_path, [2020], extent=15.0)
+    new = _write_archive(mod, tmp_path, [2020], extent=30.0)
+    forced = []
+
+    def fake_download(source, name, cache_dir, complete_after, force=False):
+        forced.append(force)
+        return (new if force else old) / name
+
+    monkeypatch.setattr(mod, "_download", fake_download)
+    parts = mod._read_imerg_archive(
+        "https://example.invalid/imerg",
+        pd.Timestamp("2020-01-01"),
+        pd.Timestamp("2020-12-31"),
+        tmp_path / "cache",
+        30.0,
+    )
+    assert forced == [False, True]
+    assert float(parts[0].latitude.min()) == -30.0 and float(parts[0].latitude.max()) == 30.0
 
 
 def test_regrids_finer_forecast(mod, tmp_path):
@@ -427,9 +490,9 @@ def test_olr_lat_max_30(olr_mod, tmp_path):
     assert float(result.latitude.max()) == 30.0
 
 
-def test_precip_lat_max_above_15_rejected(mod, tmp_path):
+def test_precip_lat_max_above_30_rejected(mod, tmp_path):
     with pytest.raises(SystemExit) as exc:
-        _run(mod, tmp_path, _forecast(tmp_path), tmp_path / "w.zarr", "--lat-max", "20")
+        _run(mod, tmp_path, _forecast(tmp_path), tmp_path / "w.zarr", "--lat-max", "31")
     assert exc.value.code == 2
 
 

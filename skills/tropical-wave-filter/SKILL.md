@@ -14,7 +14,7 @@ Turns an OLR, precipitation or wind forecast into daily wave-filtered anomalies 
 
 > **Fetch the whole tropical belt, never a region.** The filter is a 2-D FFT over time and longitude: it separates the waves by zonal wavenumber and by direction (east or west), and those exist only on a full ring around the globe. So the forecast must hold:
 > - **every longitude**, on an evenly spaced grid covering all 360°;
-> - **at least 5S-5N**, and the latitudes you want out: `--lat-max` (default 15) keeps 15S-15N. Fetch `--bbox 16/-180/-16/180` (`31/-180/-31/180` for OLR or winds up to 30°).
+> - **at least 5S-5N**, and the latitudes you want out: `--lat-max` (default 15, at most 30) keeps 15S-15N. Fetch `--bbox 16/-180/-16/180` (`31/-180/-31/180` for `--lat-max 30`).
 >
 > A box over Kenya, East Africa, Africa or the Indian Ocean exits 2, and cannot be made to work by padding or by joining regional pieces. For a regional question, filter the belt first, then narrow down afterwards: `plot-wave-phase --lon`, `plot-precip-mjo-maps --bbox` and the Hovmöller plots' `--highlight-lon` pick the region from the full output, and `clip-region` cuts the output Zarr. The skill reads its own observed lead-in and climatology; only the forecast needs fetching.
 
@@ -28,7 +28,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/tropical_wave_filter.py -i FORECAST.zarr [-v 
 
 ### Arguments
 - `--input`, `-i` — one forecast (a scalar `time` init and a `step` lead dim), from any model, covering the **whole tropical belt: every longitude** and at least 5°S–5°N. A regional box exits 2 (see the note above).
-  - Fetch it with `dynamical-fetch` and a bbox that spans all longitudes, e.g. `--bbox 16/-180/-16/180` for 15°S–15°N (`31/-180/-31/180` for OLR or winds up to 30°). Don't pass a region's bbox, even when the question is about one region.
+  - Fetch it with `dynamical-fetch` and a bbox that spans all longitudes, e.g. `--bbox 16/-180/-16/180` for 15°S–15°N (`31/-180/-31/180` for up to 30°). Don't pass a region's bbox, even when the question is about one region.
   - OLR: `-v net_long_wave_radiation_flux_top_of_atmosphere` from `ecmwf-ifs-ens-forecast-46-day-daily-1-5-degree`, or any model's OLR in `W m-2`.
   - Winds: `-v u` (and/or `-v v`) from the same ECMWF dataset; `dynamical-fetch` keeps the pressure-level dim, from which the skill picks 850 or 200 hPa.
   - Precipitation works from `ecmwf-ifs-ens-forecast-46-day-daily-1-5-degree`, `ecmwf-aifs-single-forecast`, `ecmwf-aifs-ens-forecast`, `noaa-gefs-forecast-35-day-0-5-degree-virtual`, `noaa-gfs-forecast` and others.
@@ -47,7 +47,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/tropical_wave_filter.py -i FORECAST.zarr [-v 
 - `--wind-daily-mean` — the wind steps are already daily means, each covering `[step, next step)`. By default, winds without `step_bounds` are instants (ECMWF's pressure levels are 00 UTC instants), interpolated linearly in time and averaged into UTC days: 00 UTC instants a day apart give each day the mean of its two midnights, so 47 instants give 46 days.
 - `--waves` — `low`, `mjo`, `kelvin`, `er`, `mrg_td`, `mjo_tight`; repeat for several. Default: the first five. The MJO check runs when `mjo` is included.
   - `mjo_tight` is the `--tight-band` band (default eastward k 1-5, 30-96 days) as a wave of its own: `<field>_mjo_tight` at every latitude, with the same amplitude and phase outputs as the other waves, for latitude-longitude maps of the cleaner MJO signal (`plot-precip-mjo-maps --rows tight`). It drops wavenumber 0 and the 20-30 day periods, so it is smoother and about 20% weaker in amplitude than `<field>_mjo`.
-- `--lat-max` — keep the 1.5° cells with `|lat| <=` this many degrees: at least 5, at most 15 for precip (the IMERG archive's extent) and 30 for OLR and winds. Default: `15`. Cells the forecast does not cover whole are dropped. 5°S–5°N must be covered.
+- `--lat-max` — keep the 1.5° cells with `|lat| <=` this many degrees: at least 5, at most 30. Default: `15`. For precip, a value above 15 reads the IMERG record out to 30S-30N, twice the download of 15 or less. Cells the forecast does not cover whole are dropped. 5°S–5°N must be covered.
 - `--leadin-days` — observed days padded in front of the forecast. Default: `730`. Must be at least 365 + `--window-before`.
 - `--window-before` — observed days kept in the output before the first forecast day. Default: `90`.
 - `--clim-years` — observed years `START-END` for the annual cycle and the amplitude climate. Default: `2006-2022` for OLR and winds, `2016-2025` for precip. At least 4 years.
@@ -134,8 +134,8 @@ Net eastward variance is the main check:
 - Precipitation observations:
   - IMERG Late V07 (`nasa-imerg-analysis-late`), satellite rainfall without gauge adjustment.
   - A day is the mean of the 48 half-hours starting 00 UTC, which matches a forecast's UTC-day mean. The 0.1° cells are area-averaged onto the 1.5° grid with exact overlap weights.
-  - The daily 1.5° fields for 15S-15N come from the yearly archive in the public bucket (about 6 MB per year). That archive holds what this skill computes from dynamical.org.
-  - Days after the archive's end are read from dynamical.org, at about 1 GB of 0.1° half-hourly data per 30 days.
+  - The daily 1.5° fields for 30S-30N come from the yearly archive in the public bucket (about 11 MB per year); a run reads the latitudes `--lat-max` needs. That archive holds what this skill computes from dynamical.org. Copies made before 2026-12-21 cover only 15S-15N: a cached one is downloaded again when a run needs more, and an `--obs-source` folder that narrow exits 1 for `--lat-max` above 15.
+  - Days after the archive's end are read from dynamical.org, at about 1 GB of 0.1° half-hourly data per 30 days for `--lat-max` 15 or less and 2 GB above, cached separately.
   - IMERG Late runs about a day behind. The lead-in must reach the day before the first forecast day; otherwise the run exits 1 and names the newest usable init.
 - Caching and performance:
   - Archive years are cached under `--obs-cache` once complete. The current year is downloaded again on every run. The first OLR run downloads about 1.2 GB for the default 2006-2022 climate plus the lead-in years.
@@ -167,7 +167,7 @@ Net eastward variance is the main check:
   - Daily rainfall is skewed and intermittent, so its wave bands hold a smaller share of the variance. Model rainfall biases (drizzle, the Maritime Continent dry bias) feed straight into the anomalies; `--bias-correct` removes their lead-dependent mean for ECMWF IFS, but not errors in amplitude.
   - Precipitation is available from every model, so it can compare models that have no OLR (at a common length, see above).
 - Errors:
-  - Too many days with missing observed cells (more than 1%), a missing archive year or hole, too few reforecast years, or an observation read failure (after retries for transient errors) exits 1.
+  - Too many days with missing observed cells (more than 1%), a missing archive year or hole, an IMERG archive narrower than `--lat-max`, too few reforecast years, or an observation read failure (after retries for transient errors) exits 1.
   - A forecast with NaNs (still publishing) exits 1.
   - A regional bbox (anything short of every longitude), a forecast that misses part of 5S-5N, an uneven longitude grid, fewer than 2 whole UTC days, accumulated units, or `--bias-correct` on a non-ECMWF model exits 2. For a regional bbox, re-fetch the whole belt rather than retrying with other options.
 

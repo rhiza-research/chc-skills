@@ -159,7 +159,7 @@ def _net_eastward(mjo, west, lons):
     "--bbox",
     default="15/20/-15/80",
     help="Map area N/W/S/E (default 15/20/-15/80: East Africa and the western Indian Ocean; "
-    "the filter's grid ends at 15S-15N).",
+    "the map holds the input's latitudes, 15S-15N unless the filter ran with a larger --lat-max).",
 )
 @weather_skill.argument(
     "--highlight-box",

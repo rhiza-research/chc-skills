@@ -34,7 +34,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/plot_precip_mjo_maps.py -i MJO.zarr [--member
   - It can be at most the input's whole observed weeks: `tropical-wave-filter --window-before`, 90 days (12 weeks) by default.
   - Observed weeks are where the check means most, because the forecast part depends on the model.
 - `--bbox` — map area `N/W/S/E`. Default: `15/20/-15/80` (East Africa and the western Indian Ocean).
-  - The filter's grid ends at 15S-15N.
+  - The map holds the input's latitudes: 15S-15N by default, up to 30S-30N when `tropical-wave-filter` ran with a larger `--lat-max`.
   - A box across 0E (e.g. `15/-20/-15/40`) or the date line works.
 - `--highlight-box` — `N/W/S/E` box drawn on every map, or `none`. Default: `5/34/-4.7/42` (Kenya).
 - `--no-coastlines` — plain longitude/latitude axes, with no Natural Earth download.

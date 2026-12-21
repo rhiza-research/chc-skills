@@ -125,7 +125,7 @@ FIELDS = {
         "clim_years": "2016-2025",
         "obs_source": "https://storage.googleapis.com/africa-forecasting-data/imerg",
         "cache": CACHE_ROOT / "imerg",
-        "lat_extent": 15.0,
+        "lat_extent": 30.0,
         "names": PRECIP_NAMES,
         "planette": "pr",
     },
@@ -135,11 +135,13 @@ FIELDS = {
 }
 WIND_FIELDS = tuple(f for f in FIELDS if "wind" in FIELDS[f])
 
-# IMERG Late on dynamical.org, cached per 30-day block on the 15S-15N 1.5 degree grid
+# IMERG Late on the 1.5 degree grid: the yearly archive (30S-30N since 2026-12-21; older copies
+# 15S-15N) and dynamical.org, cached per 30-day block. A run reads the smallest of these
+# latitude extents that covers --lat-max, so --lat-max 15 or less costs half the download.
 IMERG_DATASET = "nasa-imerg-analysis-late"
 IMERG_VAR = "precipitation_surface"
 IMERG_EPOCH = "1998-01-01"  # the store's first half-hour; its shards hold 30 days
-IMERG_LAT_MAX = 15.0
+IMERG_LAT_EXTENTS = (15.0, 30.0)
 BLOCK_DAYS = 30
 STEPS_PER_DAY = 48
 IMERG_ARCHIVE = "imerg_late_{year}.nc"
@@ -601,16 +603,22 @@ def _block_of(day):
     return (pd.Timestamp(day) - pd.Timestamp(IMERG_EPOCH)).days // BLOCK_DAYS
 
 
-def _read_block(da, b, n_days, workers):
-    """Daily-mean IMERG (n_days, lat, lon) in mm day-1 on the 15S-15N grid, for the first
-    n_days of block b. Read in shard-sized pieces in parallel to bound memory."""
+def _imerg_extent(lat_max):
+    """The smallest IMERG latitude extent (degrees) that covers lat_max."""
+    return next(e for e in IMERG_LAT_EXTENTS if lat_max <= e + 1e-6)
+
+
+def _read_block(da, b, n_days, workers, extent):
+    """Daily-mean IMERG (n_days, lat, lon) in mm day-1 on the grid out to `extent` degrees
+    of latitude, for the first n_days of block b. Read in shard-sized pieces in parallel to
+    bound memory."""
     from concurrent.futures import ThreadPoolExecutor
 
     import numpy as np
     import pandas as pd
     from weather_skills_core.standard_utils import is_transient
 
-    lats, lons = _grid(IMERG_LAT_MAX)
+    lats, lons = _grid(extent)
     src_lat, src_lon = da.latitude.values, da.longitude.values
     w_lat = _overlap_weights(lats, src_lat, 0.1, wrap=False) * np.cos(np.deg2rad(src_lat))
     w_lon = _overlap_weights(lons, src_lon, 0.1, wrap=True)
@@ -663,12 +671,12 @@ def _read_block(da, b, n_days, workers):
     return (out * 86400.0).astype(np.float32)  # kg m-2 s-1 -> mm day-1
 
 
-def _download(source, name, cache_dir, complete_after):
+def _download(source, name, cache_dir, complete_after, force=False):
     """Local path of one archive file, or None when the archive lacks it.
 
     From a folder the file is used in place. From a URL it is downloaded into the cache; a
     file whose last day reaches `complete_after` is kept, a partial one (the current year) is
-    downloaded again on every run."""
+    downloaded again on every run, and `force` downloads a kept one again."""
     import time
     import urllib.error
     import urllib.request
@@ -680,7 +688,7 @@ def _download(source, name, cache_dir, complete_after):
         path = Path(source) / name
         return path if path.is_file() else None
     local = Path(cache_dir) / "archive" / name
-    if local.is_file():
+    if local.is_file() and not force:
         try:
             with xr.open_dataset(local, engine="netcdf4") as f:
                 complete = pd.Timestamp(f.time.values[-1]) >= complete_after
@@ -732,33 +740,57 @@ def _move_into_cache(tmp, target):
     raise DataError(f"could not replace {target}: another process keeps it open")
 
 
-def _read_imerg_archive(source, start, end, cache_dir):
-    """Yearly IMERG archive files covering start..end -> list of (time, lat, lon) DataArrays."""
+def _archive_year(path, lats, lons):
+    """(precip on the grid lats x lons, or None when the file lacks some of lats; the file's
+    latitude range) for one yearly IMERG archive file. Other grids exit 1."""
     import numpy as np
-    import pandas as pd
     import xarray as xr
 
-    lats, lons = _grid(IMERG_LAT_MAX)
+    with xr.open_dataset(path, engine="netcdf4") as f:
+        da = f[IMERG_ARCHIVE_VAR].load()
+    if da.attrs.get("units") != "mm day-1":
+        raise DataError(
+            f"{path} has {IMERG_ARCHIVE_VAR} in {da.attrs.get('units')!r}, not mm day-1"
+        )
+    if not (da.longitude.size == lons.size and np.allclose(da.longitude.values, lons)):
+        raise DataError(f"{path} is not on the 1.5 degree longitude grid of the IMERG archive")
+    span = (float(da.latitude.min()), float(da.latitude.max()))
+    try:
+        da = da.sel(latitude=lats, method="nearest", tolerance=0.01)
+    except KeyError:
+        return None, span
+    da = da.assign_coords(latitude=lats, longitude=lons)
+    return da.transpose("time", "latitude", "longitude"), span
+
+
+def _read_imerg_archive(source, start, end, cache_dir, extent):
+    """Yearly IMERG archive files covering start..end -> list of (time, lat, lon) DataArrays
+    on the grid out to `extent` degrees. A file may hold more latitudes than that; a cached
+    copy with fewer (an older 15S-15N file) is downloaded again once."""
+    import pandas as pd
+
+    lats, lons = _grid(extent)
     parts = []
     for year in range(start.year, end.year + 1):
         name = IMERG_ARCHIVE.format(year=year)
-        path = _download(source, name, cache_dir, pd.Timestamp(f"{year}-12-31"))
+        complete_after = pd.Timestamp(f"{year}-12-31")
+        path = _download(source, name, cache_dir, complete_after)
         if path is None:
             continue
-        with xr.open_dataset(path, engine="netcdf4") as f:
-            da = f[IMERG_ARCHIVE_VAR].load()
-        if da.attrs.get("units") != "mm day-1":
+        da, span = _archive_year(path, lats, lons)
+        if da is None and "://" in source:
+            path = _download(source, name, cache_dir, complete_after, force=True)
+            if path is None:
+                continue
+            da, span = _archive_year(path, lats, lons)
+        if da is None:
             raise DataError(
-                f"{path} has {IMERG_ARCHIVE_VAR} in {da.attrs.get('units')!r}, not mm day-1"
+                f"the IMERG archive file {path} covers latitudes {span[0]:g}..{span[1]:g}, "
+                f"but --lat-max needs {extent:g}S-{extent:g}N. Use --lat-max 15 or less, point "
+                "--obs-source at a 30S-30N archive, or pass --obs-source dynamical (slow: reads "
+                "about 2 GB of IMERG per 30 days)"
             )
-        if not (
-            da.latitude.size == lats.size
-            and np.allclose(da.latitude.values, lats)
-            and da.longitude.size == lons.size
-            and np.allclose(da.longitude.values, lons)
-        ):
-            raise DataError(f"{path} is not on the 15S-15N 1.5 degree grid of the IMERG cache")
-        parts.append(da.transpose("time", "latitude", "longitude").sel(time=slice(start, end)))
+        parts.append(da.sel(time=slice(start, end)))
     return parts
 
 
@@ -776,7 +808,7 @@ def _cached_block(cache_dir, tag, first):
     return np.load(partial[-1]) if partial else None
 
 
-def _read_dynamical(days, cache_dir, workers):
+def _read_dynamical(days, cache_dir, workers, extent):
     """IMERG from dynamical.org for the blocks holding `days` -> (time, lat, lon) DataArrays.
 
     Each 30-day block is cached: whole blocks once, a partial block (the newest) under its
@@ -786,8 +818,8 @@ def _read_dynamical(days, cache_dir, workers):
     import xarray as xr
 
     cache_dir.mkdir(parents=True, exist_ok=True)
-    tag = f"{IMERG_DATASET}_1p5deg_{int(IMERG_LAT_MAX)}S{int(IMERG_LAT_MAX)}N"
-    lats, lons = _grid(IMERG_LAT_MAX)
+    tag = f"{IMERG_DATASET}_1p5deg_{int(extent)}S{int(extent)}N"
+    lats, lons = _grid(extent)
     blocks = sorted({_block_of(d) for d in days})
     store = None
     parts = []
@@ -807,7 +839,7 @@ def _read_dynamical(days, cache_dir, workers):
                 file=sys.stderr,
                 flush=True,
             )
-            x = _read_block(da, b, n_days, workers)
+            x = _read_block(da, b, n_days, workers, extent)
             name = f"{tag}_{first:%Y%m%d}" + ("" if n_days == BLOCK_DAYS else f"_{n_days}d")
             tmp = cache_dir / f"{name}.{os.getpid()}.tmp.npy"
             np.save(tmp, x)
@@ -826,15 +858,16 @@ def _read_dynamical(days, cache_dir, workers):
     return parts
 
 
-def _read_imerg(start, end, source, cache_dir, workers):
-    """IMERG daily precipitation (time, latitude, longitude) in mm day-1, start..end (or up to
-    the last day available): the archive at `source` first, dynamical.org for the rest."""
+def _read_imerg(start, end, source, cache_dir, workers, extent):
+    """IMERG daily precipitation (time, latitude, longitude) in mm day-1 out to `extent`
+    degrees of latitude, start..end (or up to the last day available): the archive at
+    `source` first, dynamical.org for the rest."""
     import numpy as np
     import pandas as pd
     import xarray as xr
 
     cache_dir = Path(cache_dir)
-    lats, lons = _grid(IMERG_LAT_MAX)
+    lats, lons = _grid(extent)
     days = pd.date_range(start, end, freq="D")
     values = np.full((len(days), len(lats), len(lons)), np.nan, np.float32)
     have = np.zeros(len(days), bool)
@@ -847,7 +880,7 @@ def _read_imerg(start, end, source, cache_dir, workers):
             have[idx[ok]] = True
 
     if source != "dynamical":
-        put(_read_imerg_archive(source, start, end, cache_dir))
+        put(_read_imerg_archive(source, start, end, cache_dir, extent))
         if have.any():
             got = days[have]
             print(f"  archive {source}: {got[0]:%Y-%m-%d}..{got[-1]:%Y-%m-%d}", file=sys.stderr)
@@ -858,7 +891,7 @@ def _read_imerg(start, end, source, cache_dir, workers):
             f"{IMERG_DATASET} on dynamical.org",
             file=sys.stderr,
         )
-        put(_read_dynamical(missing, cache_dir, workers))
+        put(_read_dynamical(missing, cache_dir, workers, extent))
     n = int(np.flatnonzero(have).max()) + 1 if have.any() else 0
     return xr.DataArray(
         values[:n],
@@ -980,7 +1013,8 @@ def _observations(field, start, end, first_day, opts, lats, lons, windows):
     label = FIELDS[field]["obs"]
     if field == "precip":
         print(f"Reading IMERG Late {start:%Y-%m-%d}..{end:%Y-%m-%d}", file=sys.stderr)
-        obs = _read_imerg(start, end, opts["source"], opts["cache"], opts["workers"])
+        extent = _imerg_extent(float(np.abs(lats).max()))
+        obs = _read_imerg(start, end, opts["source"], opts["cache"], opts["workers"], extent)
         obs = obs.sel(latitude=lats)
         have = obs.get_index("time")
         if not len(have):
@@ -1596,8 +1630,7 @@ def _parse_years(text):
     "--lat-max",
     type=float,
     default=15.0,
-    help="Keep latitudes |lat| <= this (degrees, at least 5; at most 15 for precip and 30 for "
-    "olr and winds; default 15).",
+    help="Keep latitudes |lat| <= this (degrees, at least 5 and at most 30; default 15).",
 )
 @weather_skill.argument(
     "--leadin-days",
