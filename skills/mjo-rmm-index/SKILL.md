@@ -45,8 +45,8 @@ The attrs also record `eof_explained_variance`, `normalisation`, and `bom_correl
 
 ### Notes
 - Phases: 2-3 Indian Ocean, 4-5 Maritime Continent, 6-7 western Pacific, 8-1 Western Hemisphere and Africa.
-- Days not yet in ERA5 are filled with ensemble-mean lead-1 forecasts from dynamical.org, at most 15 days. The ERA5 wind archive covers 2006 to 2023-01-10 and from 2026-03-20 on. Inits whose 160-day lead-in falls in that gap exit 1 and name the missing days.
-- Performance: the first run downloads about 560 MB of ERA5 year files into `~/.cache/chc-skills/era5/`. The index itself takes under a minute. `--bias-correct` adds about 10-15 minutes of Planette reads (OLR plus u850/u200 for 19 reforecast years).
+- Days not yet in ERA5 are filled with ensemble-mean lead-1 forecasts from dynamical.org, at most 15 days. The ERA5 wind archive covers 2006 to 2023-01-10 and from 2024-09-01 on. With the default `--obs-days 40`, inits from 2023-01-12 to 2025-02-07 have a 160-day lead-in that reaches into that gap: they exit 1, and the message names the inits that work.
+- Performance: the first run downloads about 560 MB of ERA5 year files into `~/.cache/chc-skills/era5/`. Later runs download a file again only when the bucket copy has changed (the current year's files grow daily). The index itself takes under a minute. `--bias-correct` adds about 10-15 minutes of Planette reads (OLR plus u850/u200 for 19 reforecast years).
 
 ### Example
 ```bash

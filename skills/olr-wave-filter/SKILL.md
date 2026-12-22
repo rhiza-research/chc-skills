@@ -78,7 +78,7 @@ This writes every member's MJO, Kelvin, ER, MRG/TD and low-frequency filtered OL
 
   The method is linear, so the mean of `olr_<wave>` over `number` is the filtered ensemble mean.
 - Performance:
-  - The first run downloads about 550 MB of ERA5 year files into `~/.cache/chc-skills/era5/`. Later runs check the files and reuse them.
+  - The first run downloads about 550 MB of ERA5 year files into `~/.cache/chc-skills/era5/`. Later runs reuse them, and download a file again only when the bucket copy has changed (the current year's file grows daily).
   - Filtering 101 members takes about 5 minutes.
   - At `--lat-max 15` the output is about 1.7 GB in memory and on disk.
   - `--bias-correct` adds a Planette read of a few minutes.

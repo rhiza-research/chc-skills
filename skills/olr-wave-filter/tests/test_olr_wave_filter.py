@@ -91,3 +91,41 @@ def test_init_beyond_archive(mod, archive, tmp_path):
     with pytest.raises(SystemExit) as exc:
         _run(mod, archive, inp, tmp_path / "w.zarr")
     assert exc.value.code == 1
+
+
+class _FakeHTTP:
+    """Stand-in for fsspec's HTTP filesystem: {url: (etag, bytes)}, counting downloads."""
+
+    def __init__(self, files):
+        self.files, self.downloads = files, 0
+
+    def info(self, url):
+        if url not in self.files:
+            raise FileNotFoundError(url)
+        etag, data = self.files[url]
+        return {"name": url, "size": len(data), "ETag": etag}
+
+    def get_file(self, url, path):
+        self.downloads += 1
+        with open(path, "wb") as f:
+            f.write(self.files[url][1])
+
+
+def test_cached_archive_file_refreshes_when_the_bucket_copy_changes(mod, tmp_path, monkeypatch):
+    # The daily top-up appends to the current year's file: a cached copy must not go stale.
+    base = "https://example.org/era5"
+    url = f"{base}/era5_olr_2026.nc"
+    fake = _FakeHTTP({url: ('"v1"', b"old")})
+    monkeypatch.setattr(mod, "_http", lambda: fake)
+    monkeypatch.setattr(mod, "CACHE_DIR", tmp_path)
+
+    assert mod._obs_path(base, "era5_olr_2026.nc").read_bytes() == b"old"
+    assert mod._obs_path(base, "era5_olr_2026.nc").read_bytes() == b"old"
+    assert fake.downloads == 1
+
+    fake.files[url] = ('"v2"', b"new, one day longer")
+    assert mod._obs_path(base, "era5_olr_2026.nc").read_bytes() == b"new, one day longer"
+    assert fake.downloads == 2
+    assert not list(tmp_path.rglob("*.part"))
+
+    assert mod._obs_path(base, "era5_olr_2030.nc") is None

@@ -91,3 +91,57 @@ def test_mismatched_inits(mod, archive, tmp_path):
     with pytest.raises(SystemExit) as exc:
         _run(mod, archive, olr, wind, tmp_path / "rmm.zarr")
     assert exc.value.code == 2
+
+
+class _FakeHTTP:
+    """Stand-in for fsspec's HTTP filesystem: {url: (etag, bytes)}, counting downloads."""
+
+    def __init__(self, files):
+        self.files, self.downloads = files, 0
+
+    def info(self, url):
+        if url not in self.files:
+            raise FileNotFoundError(url)
+        etag, data = self.files[url]
+        return {"name": url, "size": len(data), "ETag": etag}
+
+    def get_file(self, url, path):
+        self.downloads += 1
+        with open(path, "wb") as f:
+            f.write(self.files[url][1])
+
+
+def test_cached_archive_file_refreshes_when_the_bucket_copy_changes(mod, tmp_path, monkeypatch):
+    # The daily top-up appends to the current year's file: a cached copy must not go stale.
+    base = "https://example.org/era5"
+    url = f"{base}/era5_u_15S15N_2026.nc"
+    fake = _FakeHTTP({url: ('"v1"', b"old")})
+    monkeypatch.setattr(mod, "_http", lambda: fake)
+    monkeypatch.setattr(mod, "CACHE_DIR", tmp_path)
+
+    assert mod._obs_path(base, "era5_u_15S15N_2026.nc").read_bytes() == b"old"
+    assert mod._obs_path(base + "/", "era5_u_15S15N_2026.nc").read_bytes() == b"old"
+    assert fake.downloads == 1  # unchanged: served from the cache
+
+    fake.files[url] = ('"v2"', b"new, one day longer")
+    assert mod._obs_path(base, "era5_u_15S15N_2026.nc").read_bytes() == b"new, one day longer"
+    assert fake.downloads == 2
+
+    assert mod._obs_path(base, "era5_u_15S15N_2030.nc") is None
+
+
+def test_leadin_gap_names_the_inits_that_work(mod):
+    import pandas as pd
+    from weather_skills_core import DataError
+
+    have = pd.date_range("2022-01-01", "2023-01-10").append(
+        pd.date_range("2024-09-01", "2024-12-31")
+    )
+    obs = xr.DataArray(np.zeros((len(have), 2)), coords={"time": have, "longitude": [0.0, 1.5]})
+    init = pd.Timestamp("2024-10-01")
+    days = pd.date_range(end=init - pd.Timedelta(days=1), periods=160, freq="D")
+    with pytest.raises(DataError) as exc:
+        mod._leadin(obs, days, np.array([0.0, 1.5]), None, "u850")
+    msg = str(exc.value)
+    assert "no days 2023-01-11..2024-08-31" in msg
+    assert "pick an init up to 2023-01-11 or from 2025-02-08" in msg
