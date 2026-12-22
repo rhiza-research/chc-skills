@@ -22,6 +22,7 @@ dev = [
     "cftime",
     "netcdf4",
     "weather-skills-core>=0.4.0",
+    "bottleneck",
     "fsspec",
     "aiohttp",
     "pandas",

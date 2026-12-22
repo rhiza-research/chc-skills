@@ -2,6 +2,7 @@
 # requires-python = ">=3.12,<3.13"
 # dependencies = [
 #   "weather-skills-core>=0.4.0",
+#   "bottleneck",
 #   "cftime>=1.6",
 #   "dynamical-catalog==1.0.1",
 #   "icechunk",
@@ -146,6 +147,7 @@ BLOCK_DAYS = 30
 STEPS_PER_DAY = 48
 IMERG_ARCHIVE = "imerg_late_{year}.nc"
 IMERG_ARCHIVE_VAR = "precip"
+IMERG_MAX_RATE = 500.0  # mm day-1; a 1.5 degree daily mean above this is a retrieval spike: NaN
 DAY1_FALLBACK = 3  # an ERA5T-gap day may use the lead 1..3 forecast covering it
 MAX_GAP_DAYS = 15
 
@@ -893,6 +895,16 @@ def _read_imerg(start, end, source, cache_dir, workers, extent):
         )
         put(_read_dynamical(missing, cache_dir, workers, extent))
     n = int(np.flatnonzero(have).max()) + 1 if have.any() else 0
+    # IMERG Late's retrieval spikes (900-3400 mm day-1 over a 1.5 degree cell) become NaN,
+    # as in the archive, and are interpolated in time like any missing cell
+    spikes = values[:n] > IMERG_MAX_RATE
+    if spikes.any():
+        print(
+            f"  {int(spikes.sum())} IMERG cells above {IMERG_MAX_RATE:g} mm day-1 (retrieval "
+            f"spikes) set to NaN on {int(spikes.any(axis=(1, 2)).sum())} days",
+            file=sys.stderr,
+        )
+        values[:n][spikes] = np.nan
     return xr.DataArray(
         values[:n],
         dims=("time", "latitude", "longitude"),

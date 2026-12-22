@@ -135,6 +135,7 @@ Net eastward variance is the main check:
   - IMERG Late V07 (`nasa-imerg-analysis-late`), satellite rainfall without gauge adjustment.
   - A day is the mean of the 48 half-hours starting 00 UTC, which matches a forecast's UTC-day mean. The 0.1° cells are area-averaged onto the 1.5° grid with exact overlap weights.
   - The daily 1.5° fields for 30S-30N come from the yearly archive in the public bucket (about 11 MB per year); a run reads the latitudes `--lat-max` needs. That archive holds what this skill computes from dynamical.org. Copies made before 2026-12-21 cover only 15S-15N: a cached one is downloaded again when a run needs more, and an `--obs-source` folder that narrow exits 1 for `--lat-max` above 15.
+  - A 1.5° daily mean above 500 mm/day is an IMERG Late retrieval spike (values up to 3400 occur, most on 2024-10-17..31). It is NaN in the archive, and the skill masks it the same way in days it reads itself. NaN cells are interpolated in time; more than 1% of days with any NaN cell exits 1.
   - Days after the archive's end are read from dynamical.org, at about 1 GB of 0.1° half-hourly data per 30 days for `--lat-max` 15 or less and 2 GB above, cached separately.
   - IMERG Late runs about a day behind. The lead-in must reach the day before the first forecast day; otherwise the run exits 1 and names the newest usable init.
 - Caching and performance:

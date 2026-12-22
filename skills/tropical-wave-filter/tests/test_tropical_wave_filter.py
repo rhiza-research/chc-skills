@@ -309,6 +309,26 @@ def test_old_15_degree_archive(mod, tmp_path):
     assert exc.value.code == 1
 
 
+def test_spike_masked_and_filled(mod, tmp_path):
+    """A daily mean above IMERG_MAX_RATE (a retrieval spike) is treated as missing: a run on an
+    archive holding one matches a run with that cell NaN, and the NaN is interpolated."""
+    inp = _forecast(tmp_path)
+    folder = _write_archive(mod, tmp_path, range(2020, 2026))
+    path = folder / "imerg_late_2023.nc"
+    with xr.open_dataset(path) as f:
+        ds = f.load()
+    out = {}
+    for name, value in (("spike", 3384.0), ("nan", np.nan)):
+        ds.precip.loc[{"time": "2023-06-15", "latitude": 0.0, "longitude": 30.0}] = value
+        ds.to_netcdf(path, engine="netcdf4")
+        (tmp_path / name).mkdir()
+        out[name] = _run(mod, tmp_path / name, inp, tmp_path / f"{name}.zarr", source=folder)
+    assert np.isfinite(out["nan"].precip_mjo.values).all()
+    np.testing.assert_allclose(
+        out["spike"].precip_mjo.values, out["nan"].precip_mjo.values, atol=1e-5
+    )
+
+
 def test_narrow_cached_archive_downloaded_again(mod, tmp_path, monkeypatch):
     """A cached 15S-15N year is downloaded again once when a run needs 30S-30N."""
     old = _write_archive(mod, tmp_path, [2020], extent=15.0)
