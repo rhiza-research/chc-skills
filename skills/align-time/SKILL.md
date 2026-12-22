@@ -26,7 +26,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/align_time.py -i A.zarr [-i B.zarr ...] -o A_
 - `--reference` — Zarr whose labels become the axis. It can be one of the inputs. It is not written out.
 - `--times` — the axis as labels, comma-separated or repeated: dates (`2026-03-01`, `2026-03-01T06:00`, UTC) on `time`, leads (`7D`, `36h`) on `step`. Output is sorted.
 - `--start-time`, `--end-time` — generate the axis over these dates, both included; `time` only. Needs `--spacing`.
-- `--spacing` — step of the generated axis: `1 day`, `6 hour`, `7 day`, or `1 month` (month starts; `--start-time` on the 1st). It must be each input's own spacing: its `data_interval`, else the smallest gap between its labels.
+- `--spacing` — step of the generated axis: `1 day`, `6 hour`, `7 day`, or `1 month` (month starts; `--start-time` on the 1st). It must equal each input's `data_interval` (else its smallest label gap): the sample length, not the label gap. Overlapping windows (weekly forecasts from daily inits) fit none: use `--times` (Details).
 - `--join` — the axis from the inputs: `inner` keeps labels every input has, `outer` labels any input has. Needs two or more inputs.
 - `--time-dim` — `time` or `step`. Default: `time`, or `step` when no input has a `time` axis.
 
@@ -56,6 +56,12 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/align_time.py -i tahmo_nairobi.zarr -o tahmo_
 ```
 Puts TAHMO stations on every day of March–May 2026, so days a station did not report show as NaN instead of missing dates.
 
+```bash
+uv run ${CLAUDE_SKILL_DIR}/scripts/align_time.py -i week3.zarr -o week3_rounds.zarr \
+  --times 2026-03-02,2026-03-09,2026-03-16
+```
+Cuts week-3 forecasts from daily inits (7-day windows a day apart) to three round dates, NaN where a round has none.
+
 ## Details
 
 Each of these stops with exit 2 and writes nothing:
@@ -63,7 +69,15 @@ Each of these stops with exit 2 and writes nothing:
 - one label standing for different windows in two datasets (`{dim}_bounds`, or label plus sample length), e.g. a field labelled at the end of its window against one labelled at the start;
 - forecast inits on `time` (`standard_name: forecast_reference_time`) next to valid dates, or a forecast with leads on `step` when aligning `time`: run step-to-time first;
 - an input with no label on the axis, inputs at different times of day, or input labels that fall between the generated ones;
-- a `--spacing` other than an input's own spacing (weekly means on a daily range);
+- a `--spacing` other than an input's own spacing (weekly means on a daily range), and any `--spacing` for an input whose windows overlap (`data_interval` longer than its label gap): pass `--times` or `--reference`;
 - cftime model calendars (convert-calendar first), and repeated or missing (NaT) labels;
 - a non-numeric coordinate on the axis (a boolean `is_forecast`) when labels are added: remove it with drop `--name`;
 - added labels of an input with `{dim}_bounds` whose windows neither the input's own bounds pattern nor another dataset gives.
+
+### `--spacing` and overlapping windows
+
+`--spacing` is compared with each input's `data_interval`, the length of one sample. Only an input without a `data_interval` is compared with the smallest gap between its labels. The two differ when windows overlap. Weekly forecasts from daily inits, put on valid dates, carry a `data_interval` of `7 day` with labels a day apart: `--spacing "1 day"` fails the spacing check, and `--spacing "7 day"` leaves input labels between the generated ones. So no generated axis can hold such a series, and the error says that the windows overlap. Pass the dates as one comma-separated `--times` list (third example), or copy them from another Zarr with `--reference`.
+
+Other series keep a `data_interval` that matches a spacing:
+- daily rolling windows from aggregate-temporal `--window` or accumulate `--stride "1 day"` keep `1 day`, so `--spacing "1 day"` fits them;
+- daily data thinned to one day a week keeps `1 day` too: `--spacing "1 day"` fits (NaN on the days between), `"7 day"` does not.

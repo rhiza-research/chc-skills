@@ -181,6 +181,18 @@ class Axis:
             return ("month", int(np.diff(_months(ordered)).min()))
         return ("ns", int(np.diff(ordered).min()))
 
+    def overlap(self):
+        """(data_interval, smallest label gap) in ns when samples overlap, else None."""
+        import numpy as np
+
+        if len(self.intervals) != 1 or self.labels.size < 2:
+            return None
+        unit, n = next(iter(self.intervals))
+        gap = int(np.diff(np.sort(self.labels)).min())
+        if unit != "ns" or gap >= n:
+            return None
+        return n, gap
+
     def windows_for(self, labels):
         """Bounds for added labels, following the dataset's own pattern, or None."""
         import numpy as np
@@ -228,6 +240,18 @@ def _parse_times(values, dim):
     return np.sort(labels)
 
 
+def _overlap_error(ax):
+    """The error for an input whose samples are longer than the gap between its labels."""
+    length, gap = ax.overlap()
+    return UsageError(
+        f"{ax.name} has samples {_describe(('ns', length))} long (its data_interval) but labels "
+        f"{_describe(('ns', gap))} apart, so its windows overlap (weekly values from daily "
+        "inits, say). A generated axis steps by each input's data_interval, so no --spacing "
+        "fits it: list the dates with --times, comma-separated (--times "
+        "2026-03-02,2026-03-09,2026-03-16), or copy them from another Zarr with --reference"
+    )
+
+
 def _generate(start_time, end_time, spacing, axes):
     """Labels from --start-time to --end-time (whole days, inclusive) every --spacing."""
     import numpy as np
@@ -238,6 +262,8 @@ def _generate(start_time, end_time, spacing, axes):
     for ax in axes:
         own = ax.spacing()
         if own is not None and own != key:
+            if ax.overlap() is not None:
+                raise _overlap_error(ax)
             raise UsageError(
                 f"{ax.name} has a spacing of {_describe(own)} (its data_interval, else the gap "
                 f"between its labels), but --spacing is {spacing!r}. "
@@ -279,6 +305,8 @@ def _generate(start_time, end_time, spacing, axes):
         inside = ax.labels[(ax.labels >= start) & (ax.labels < stop)]
         off = np.sort(inside[~np.isin(inside, labels)])
         if off.size:
+            if ax.overlap() is not None:
+                raise _overlap_error(ax)
             raise UsageError(
                 f"{ax.name} has labels between the generated ones (first {_fmt(off[0], 'time')}; "
                 f"the axis starts {_fmt(labels[0], 'time')} every {spacing}); "

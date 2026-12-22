@@ -198,6 +198,44 @@ def test_daily_values_a_week_apart_keep_daily_spacing(mod, tmp_path, capsys):
     assert "spacing of 1 day" in err and "--times" in err
 
 
+def _weekly_per_daily_init():
+    """Weekly forecast values, one per daily init, on valid dates: 7-day windows a day apart."""
+    days = [str(d.date()) for d in pd.date_range("2026-03-01", "2026-03-21")]
+    ds = _daily(days, interval="7 day")
+    ds["precip"].attrs["aggregation_period"] = "7 day"
+    return ds
+
+
+@pytest.mark.parametrize("spacing", ["1 day", "7 day"])
+def test_overlapping_windows_fit_no_spacing(mod, tmp_path, capsys, spacing):
+    err = _fails(
+        mod,
+        tmp_path,
+        capsys,
+        [_weekly_per_daily_init()],
+        "--start-time",
+        "2026-03-02",
+        "--end-time",
+        "2026-03-16",
+        "--spacing",
+        spacing,
+    )
+    assert "7 day long" in err and "1 day apart" in err and "windows overlap" in err
+    assert "--times" in err and "--reference" in err
+
+
+def test_overlapping_windows_cut_to_dates_with_times(mod, tmp_path):
+    (out,) = _run(
+        mod, tmp_path, [_weekly_per_daily_init()], "--times", "2026-03-02,2026-03-09,2026-03-23"
+    )
+    assert _dates(out) == ["2026-03-02", "2026-03-09", "2026-03-23"]
+    # 2026-03-01 holds 1.0, so 03-02 and 03-09 hold 2.0 and 9.0; 03-23 has no forecast.
+    np.testing.assert_array_equal(
+        out["precip"].isel(latitude=0, longitude=0).values, [2.0, 9.0, np.nan]
+    )
+    assert out["precip"].attrs["data_interval"] == "7 day"
+
+
 def test_different_sample_lengths_refused(mod, tmp_path, capsys):
     daily = _daily(["2026-03-02", "2026-03-09"])
     weekly = _daily(["2026-03-02", "2026-03-09"], interval="1 day")
