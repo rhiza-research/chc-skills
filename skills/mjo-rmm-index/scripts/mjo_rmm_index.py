@@ -168,26 +168,60 @@ def _forecast_fields(olr_ds, wind_ds, variable, wind_variable, wind_daily_mean):
 # ---------------------------------------------------------------------------
 
 
+def _http():
+    import fsspec
+
+    return fsspec.filesystem("http")
+
+
 def _obs_path(source, name):
-    """Local path of one archive file: as is from a folder, else a cached download."""
+    """Local path of one archive file: as is from a folder, else a cached download.
+
+    The daily top-up appends to the current year's files (and BoM's RMM file grows), so a
+    cached copy is reused only while the remote ETag (else size) still matches the one it was
+    downloaded under. fsspec's filecache can't do this: its HTTP files are keyed by URL alone.
+    """
+    import hashlib
+    import os
+    import time
+
     if "://" not in source:
         path = Path(source) / name
         return path if path.is_file() else None
-    import fsspec
-
-    url = f"{source.rstrip('/')}/{name}"
+    source = source.rstrip("/")
+    url = f"{source}/{name}"
+    hint = "check the network or pass --obs-source DIR"
+    fs = _http()
     try:
-        local = fsspec.open_local(
-            f"filecache::{url}",
-            filecache={"cache_storage": str(CACHE_DIR), "check_files": True},
-        )
+        info = fs.info(url)
     except FileNotFoundError:
         return None
     except Exception as exc:
-        raise DataError(
-            f"could not download {url} ({exc}); check the network or pass --obs-source DIR"
-        ) from exc
-    return Path(local)
+        raise DataError(f"could not reach {url} ({type(exc).__name__}: {exc}); {hint}") from exc
+    version = str(info.get("ETag") or info.get("size"))
+    folder = CACHE_DIR / hashlib.sha256(source.encode()).hexdigest()[:16]
+    local, stamp = folder / name, folder / f"{name}.version"
+    if local.is_file() and stamp.is_file() and stamp.read_text() == version:
+        return local
+    folder.mkdir(parents=True, exist_ok=True)
+    part = folder / f"{name}.{os.getpid()}.part"  # parallel runs each write their own
+    try:
+        fs.get_file(url, str(part))
+    except Exception as exc:
+        part.unlink(missing_ok=True)
+        raise DataError(f"could not download {url} ({type(exc).__name__}: {exc}); {hint}") from exc
+    # Windows refuses the move while another run has the old copy open (only while it reads).
+    for _ in range(30):
+        try:
+            part.replace(local)
+            break
+        except PermissionError:
+            time.sleep(2)
+    else:
+        part.unlink(missing_ok=True)
+        raise DataError(f"could not replace {local}: another process keeps it open; retry")
+    stamp.write_text(version)
+    return local
 
 
 def _on_lons(da, lons, what):
@@ -300,9 +334,14 @@ def _leadin(obs, days, lons, dynamical, field):
     last = have.max()
     holes = days[(days <= last) & ~days.isin(have)]
     if len(holes):
+        # The archive's gap around these days, and the inits whose lead-in misses it.
+        gap_start = have[have < holes[0]].max() + pd.Timedelta(days=1)
+        resume = have[have > holes[-1]].min()
         raise DataError(
             f"the ERA5 {field} archive is missing {len(holes)} lead-in days "
-            f"({holes[0]:%Y-%m-%d}..{holes[-1]:%Y-%m-%d}); pick another init"
+            f"({holes[0]:%Y-%m-%d}..{holes[-1]:%Y-%m-%d}); it has no days "
+            f"{gap_start:%Y-%m-%d}..{resume - pd.Timedelta(days=1):%Y-%m-%d}, so pick an init "
+            f"up to {gap_start:%Y-%m-%d} or from {resume + pd.Timedelta(days=len(days)):%Y-%m-%d}"
         )
     gap = days[days > last]
     if len(gap) > MAX_GAP_DAYS:
