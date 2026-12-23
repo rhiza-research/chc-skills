@@ -151,25 +151,26 @@ figures:
               --classes "<80,<95,>105,>120" -o facts/ndvi_pct.json
 
   - id: soil_moisture
-    shows: "Soil moisture (0-100 cm) for {prev_month_label} as percent of the long-term mean (USGS, FLDAS)"
+    shows: "Soil moisture (0-100 cm) for {month_label} as percent of the long-term mean (USGS, FLDAS)"
     source_line: "USGS EROS / NASA FLDAS"
     note: >-
-      FLDAS soil moisture reaches the USGS data portal about six weeks after the month ends (the map a few weeks
-      earlier), so figure and numbers both use {prev_month_label}. If both have a later month, it may be used for both;
-      never mix months between the figure and the fact.
+      The USGS map comes out a few weeks after the month ends. The data layer is read through the -latest
+      name: final FLDAS where it exists, else the preliminary month (the fact's preliminary_from says so;
+      call those values preliminary in the text). Figure and numbers always describe the same month.
+      {month_fallback}
     steps:
       - skill: fews-net-fetch
-        args: --usgs-graphic soil-moisture --geo southern --opt depth=0_100cm --opt stat=pct_anomaly --end-time {prev_month_end} -o {out}
+        args: --usgs-graphic soil-moisture --geo southern --opt depth=0_100cm --opt stat=pct_anomaly --end-time {month_end} -o {out}
     facts:
       - id: soil_moisture_pct
         steps:
           - skill: fews-net-fetch
-            args: --usgs-layer soilmoisture-0-100cm_global_month_pctm --start-time {prev_month_start} --end-time {prev_month_end} --bbox {bbox} -o work/sm.zarr
+            args: --usgs-layer soilmoisture-0-100cm-latest_global_month_pctm --start-time {month_start} --end-time {month_end} --bbox {bbox} -o work/sm.zarr
           - skill: region-facts
             args: >-
               --zarr work/sm.zarr --var soilmoisture_0_100cm_pctm --countries COD,AGO,TZA,ZMB,MWI,MOZ,MDG,NAM,BWA,ZWE,ZAF,LSO,SWZ
               --name soil_moisture_pct --units "% of mean"
-              --describe "Soil moisture 0-100 cm for {prev_month_label} as percent of the long-term mean (USGS FEWS NET Data Portal, FLDAS)"
+              --describe "Soil moisture 0-100 cm for {month_label} as percent of the long-term mean (USGS FEWS NET Data Portal, FLDAS)"
               --classes "<65,<80,>120,>135" -o facts/soil_moisture_pct.json
 
   - id: land_temperature

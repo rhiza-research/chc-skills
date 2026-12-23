@@ -31,7 +31,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/plan.py --list-regions
 - `-o`, `--output` — the plan, `.json`. Required unless `--show` or `--list-regions`.
 
 ### Output
-Prints every run step, numbered (`STEP 12 [fact wrsi_anomaly] fews-net-fetch …`, with any note under it), and writes `plan.json` with:
+Prints every run step, numbered (`STEP 12 [fact wrsi_anomaly] fews-net-fetch …`, with any note under it; each figure's `FIGURE n: what it shows` line and its note come before its first step), and writes `plan.json` with:
 - `report` (region, dates, countries, profile), `seasons.in_progress`, `analyst_notes`, `notes_for_writer`, `gaps`.
 - `figures`: number, file (`figures/figN.png`), `shows`, `source_line`, the fact blocks it carries, and a `note` for the writer where needed.
 - `run`: the skill calls in order, each `{for, skill, args}`, some with a `note`. Paths are relative to the plan's folder (`figures/`, `facts/`, `work/`).
@@ -59,7 +59,7 @@ Plans the March 2027 issue: rainfall 1 Oct 2026-28 Feb 2027 and December-Februar
 Template variables in `shows`, `note` and `args`:
 - Dates: `issue_date`, `issue_label`, `issue_month` (YYYY-MM), `data_through`.
 - Pentads: `pentad` (1-72), `pentad2` (two digits, CHC file names), `pentad_start`, `pentad_label`; the last 2 and 6 pentads `p2_start`, `p2_label`, `p6_start`, `p6_label`.
-- The last complete dekad and month: `dekad_start`, `dekad_end`, `dekad_label`, `month_start`, `month_end`, `month_label`, and the month before it `prev_month_start`, `prev_month_end`, `prev_month_label`.
+- The last complete dekad and month: `dekad_start`, `dekad_end`, `dekad_label`, `month_start`, `month_end`, `month_label`, and the month before it `prev_month_start`, `prev_month_end`, `prev_month_label`; `month_fallback`, what to do when a monthly product is not out for `month_*` yet (rerun for the month before while it ended within 45 days of the issue date, else leave the figure out).
 - `chirps_layer` (`chirps-latest`: final CHIRPS, then the preliminary pentads after it) and `chirps_note`; `forecast_is_current`; `n` and `out` (the figure's number and file).
 - Per season in progress, `{<id>.start}`, `{<id>.label}`, `{<id>.pentads}`, `{<id>.pentads2}`, `{<id>.year}`; in a season's `name`, `{y1}` and `{y2}` (its start and end years).
 - Anything under `vars`. An unknown variable stops the plan with an error.

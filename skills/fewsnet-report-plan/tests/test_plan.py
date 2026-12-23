@@ -75,3 +75,21 @@ def test_prints_steps_and_show(mod, tmp_path, capsys):
     out = capsys.readouterr().out
     assert "STEP 2 [" in out and "STEP 3 [" in out and "STEP 4 [" not in out
     assert "--steps 4-" in out
+
+
+def test_soil_moisture_reads_last_month_and_prints_its_note(mod, tmp_path, capsys):
+    p, _ = _plan(mod, tmp_path, "southern_africa", "2026-12-23")
+    out = capsys.readouterr().out
+    sm = next(f for f in p["figures"] if f["id"] == "soil_moisture")
+    assert "November 2026" in sm["shows"]
+    assert "soilmoisture-0-100cm-latest_global_month_pctm --start-time 2026-11-01" in out
+    # the figure note prints with its steps: November not out yet means leave it out, not October
+    assert f"FIGURE {sm['number']}: Soil moisture" in out
+    assert "leave this figure and its numbers out" in out
+
+
+def test_month_fallback_only_while_recent(mod):
+    early = mod.dates(dt.date(2026, 12, 2), dt.date(2026, 11, 30), dt.date(2026, 12, 2))
+    late = mod.dates(dt.date(2026, 12, 23), dt.date(2026, 12, 15), dt.date(2026, 12, 23))
+    assert "rerun both the figure and the numbers for October 2026" in early["month_fallback"]
+    assert "leave this figure and its numbers out" in late["month_fallback"]

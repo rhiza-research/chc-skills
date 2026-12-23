@@ -32,7 +32,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/facts.py --zarr cg15_tot.zarr --var precip --
 - `-o`, `--output` — output JSON.
 
 ### Output
-JSON with `name`, `describe`, `units`, `source`, `countries` (per country: mean, median, p10, p90, area_pct per class, cells, valid_share), `admin_1` (the same per unit), `lowest_admin_1` / `highest_admin_1` (8 each, by mean), and `zones` (one row per `--zones` / `--groups` area) when given.
+JSON with `name`, `describe`, `units`, `source`, `countries` (per country: mean, median, p10, p90, area_pct per class, cells, valid_share), `admin_1` (the same per unit), `lowest_admin_1` / `highest_admin_1` (8 each, by mean), `zones` (one row per `--zones` / `--groups` area) when given, and `preliminary_from` when the Zarr stamps that attr (fews-net-fetch `-latest` layers) and the field read is in the preliminary part; `describe` then ends "(preliminary data from DATE)".
 
 ### Notes
 - Cells are weighted by cos(latitude); a cell belongs to a unit when its centre is inside.

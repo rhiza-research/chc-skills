@@ -108,6 +108,8 @@ def compact(part: dict, min_share: float) -> dict:
             for r in part["countries"]
         ],
     }
+    if part.get("preliminary_from"):
+        out["preliminary_from"] = part["preliminary_from"]
     if part.get("admin_1"):
         out["lowest_admin_1"] = part.get("lowest_admin_1")
         out["highest_admin_1"] = part.get("highest_admin_1")

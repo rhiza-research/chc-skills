@@ -284,6 +284,7 @@ def facts(
         values, lats, lons, file_units = read_tif(tif, bbox)
         units = units or file_units or "unknown"
         src = source or tif
+        prelim = None
     else:
         import xarray as xr
 
@@ -305,6 +306,12 @@ def facts(
         values, lats, lons = da.values.astype("float64"), da[latn].values, da[lonn].values
         units = units or da.attrs.get("units", "unknown")
         src = source or f"{zarr}:{var}"
+        # fetchers that join final and preliminary data stamp where the preliminary part starts
+        prelim = ds.attrs.get("preliminary_from")
+        if prelim in (None, "", "none"):
+            prelim = None
+        elif "time" in da.coords and str(da["time"].values)[:10] < prelim:
+            prelim = None  # the chosen time is before the preliminary periods
     if not np.isfinite(values).any():
         raise DataError("the field is all missing inside the countries' box.")
 
@@ -326,6 +333,8 @@ def facts(
 
     admin_rows = [r for r in rows if r["level"] == "admin_1" and "mean" in r]
     ranked = sorted(admin_rows, key=lambda r: r["mean"])
+    if prelim and describe:
+        describe = f"{describe} (preliminary data from {prelim})"
     out = {
         "name": name,
         "describe": describe,
@@ -341,6 +350,8 @@ def facts(
         ],
         "admin_1": admin_rows,
     }
+    if prelim:
+        out["preliminary_from"] = prelim
     zone_rows = [r for r in rows if r["level"] == "zone"]
     if zone_rows:
         out["zones"] = zone_rows

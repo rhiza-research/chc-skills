@@ -43,6 +43,10 @@ PRELIM_DAYS = 40
 # --- calendar --------------------------------------------------------------------------------
 
 
+# how old (days from its last day to the issue date) a month may be to stand in for a later one
+MONTH_FALLBACK_DAYS = 45
+
+
 def month_end(year: int, month: int) -> dt.date:
     return dt.date(year + (month == 12), month % 12 + 1, 1) - dt.timedelta(days=1)
 
@@ -127,6 +131,15 @@ def dates(issue: dt.date, through: dt.date, today: dt.date) -> dict:
         "prev_month_start": pm0.isoformat(),
         "prev_month_end": pm1.isoformat(),
         "prev_month_label": f"{MONTH_NAMES[pm0.month - 1]} {pm0.year}",
+        # a monthly product not yet out for month_*: fall back a month only while that month is recent
+        "month_fallback": (
+            f"If {MONTH_NAMES[m0.month - 1]} {m0.year} is not published yet, rerun both the figure and the "
+            f"numbers for {MONTH_NAMES[pm0.month - 1]} {pm0.year} (--end-time {pm1.isoformat()}, "
+            f"--start-time {pm0.isoformat()}) and say which month the text describes."
+            if (issue - pm1).days <= MONTH_FALLBACK_DAYS
+            else f"If {MONTH_NAMES[m0.month - 1]} {m0.year} is not published yet, leave this figure and its "
+            f"numbers out (an older month is too stale) and say in the text that it is not yet available."
+        ),
         # final CHIRPS joined with the preliminary pentads after it (fews-net-fetch chirps-latest_*)
         "chirps_layer": "chirps-latest",
         "chirps_note": "final CHIRPS, the latest weeks preliminary" if recent else "final CHIRPS",
@@ -302,9 +315,22 @@ def format_steps(p: dict, first: int = 1, last: int | None = None) -> str:
         f"{p['report']['data_through']}: steps {first}-{last} of {len(run)}. Run each from the plan's folder, "
         "in order; a step whose earlier step for the same item failed can be skipped."
     )
-    lines = [head]
+    # each figure's line and note print before its first step, since agents may not see plan.json
+    owner, figs = {}, {f["number"]: f for f in p.get("figures", [])}
+    for f in figs.values():
+        owner[f"figure {f['number']}"] = f["number"]
+        if not f.get("facts", "").startswith("none"):
+            for fid in f["facts"].split(", "):
+                owner[f"fact {fid}"] = f["number"]
+    lines, shown = [head], set()
     for i in range(first, last + 1):
         step = run[i - 1]
+        n = owner.get(step["for"])
+        if n is not None and n not in shown:
+            shown.add(n)
+            lines.append(f"FIGURE {n}: {figs[n]['shows']}")
+            if figs[n].get("note"):
+                lines.append(f"  figure note: {figs[n]['note']}")
         lines.append(f"STEP {i} [{step['for']}] {step['skill']} {step['args']}")
         if step.get("note"):
             lines.append(f"  note: {step['note']}")

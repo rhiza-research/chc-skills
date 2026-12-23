@@ -78,3 +78,36 @@ def test_groups_union_admin_units(mod, tmp_path, monkeypatch):
     spec.write_text(json.dumps({"X": {"country": "Land", "level": "admin_2", "units": ["Z"]}}))
     with pytest.raises(Exception, match="known: A, B, C"):
         mod.zone_features(None, "name", str(spec), None)
+
+
+def test_preliminary_from_is_carried(mod, tmp_path, monkeypatch):
+    import pandas as pd
+    import xarray as xr
+    from conftest import run_skill
+    from weather_skills_core import region
+
+    land = _square("Land", 0, 0, 2, 1)
+    land["properties"]["iso3"] = "LND"
+    monkeypatch.setattr(
+        region, "level_features", lambda level, bbox=None: [land] if level == "country" else []
+    )
+    lats, lons = np.arange(0.05, 1.0, 0.1), np.arange(0.05, 2.0, 0.1)
+    ds = xr.Dataset(
+        {"sm": (("time", "latitude", "longitude"), np.full((2, lats.size, lons.size), 80.0))},
+        coords={
+            "time": pd.to_datetime(["2026-10-01", "2026-11-01"]),
+            "latitude": lats,
+            "longitude": lons,
+        },
+        attrs={"preliminary_from": "2026-11-01"},
+    )
+    ds["sm"].attrs["units"] = "%"
+    ds.to_zarr(tmp_path / "sm.zarr")
+    for idx, expect in ((1, "2026-11-01"), (0, None)):
+        out = tmp_path / f"f{idx}.json"
+        args = ["--zarr", str(tmp_path / "sm.zarr"), "--var", "sm", "--time-index", str(idx)]
+        args += ["--countries", "LND", "--level", "country", "--name", "sm"]
+        run_skill(mod.facts, *args, "--describe", "Soil moisture", "-o", str(out))
+        got = json.loads(out.read_text(encoding="utf-8"))
+        assert got.get("preliminary_from") == expect
+        assert got["describe"].endswith("(preliminary data from 2026-11-01)") == bool(expect)

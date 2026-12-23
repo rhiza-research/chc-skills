@@ -57,6 +57,9 @@ Use "However" at most once per paragraph.
 - Exact periods with both ends: "1 to 30 September 2026", "October 1 through November 25, 2026",
   "as of dekad {d} of {month} {year}". Use one date style in a report; the default is `D Month YYYY`.
 
+- Preliminary data: a fact with `preliminary_from` (or a describe line ending "(preliminary data from …)") is
+  preliminary from that date. Say so once, where its numbers first appear ("preliminary FLDAS data for
+  November"), and in its figure caption; give its values as ranges or rounded, never as exact figures.
 - Climatology base in figure titles and at the first anomaly in the text: "percent of 1991–2020 average".
 - ENSO probabilities as given by the source, with the source: "a greater than 81 percent chance of …" (the source's number, written with "percent").
 - Latitudes with one decimal and a hemisphere: "14.8°N"; offsets "0.2° north of its climatological position".

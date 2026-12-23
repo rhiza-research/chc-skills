@@ -31,9 +31,10 @@ you inspected, and is written into the facts sheet before you write prose.
    climate outlook statement) if any were given.
 
 2. **Fetch and compute.** Run every STEP in order, from the plan's folder, keeping the output names.
-   Do not assemble the facts until all steps have run. When a call fails because a product is not yet published for that period
-   (monthly soil moisture appears about a week after the month ends), rerun it for the previous period and
-   change that figure's `shows` line to match. Look at each figure.
+   Do not assemble the facts until all steps have run. When a call fails because a product is not yet published for that period,
+   follow that figure's note (a monthly product's note says whether to rerun for the month before or to leave the
+   figure out); never reach further back than the note allows. If you do rerun, change the figure's `shows` line
+   to match. Look at each figure.
 
 3. **Assemble the facts.** Run `fewsnet-report-facts` on `plan.json`, the fact JSONs and the context
    files. Its `facts.json` is the only source of numbers for the text. It prints the pack's overview; print
