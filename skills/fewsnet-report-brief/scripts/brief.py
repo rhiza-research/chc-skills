@@ -18,8 +18,8 @@ _SKILL_VERSION = "0.0.0"
 
 REFS = Path(__file__).resolve().parent.parent / "references"
 # printed in this order; "region" is the profile chosen with --region
-PARTS = ("system", "task", "region", "style", "template", "sections", "facts_spec", "qa")
-DEFAULT_PARTS = ("system", "task", "region", "style", "template", "sections", "qa")
+PARTS = ("system", "task", "region", "style", "template", "html", "sections", "facts_spec", "qa")
+DEFAULT_PARTS = ("system", "task", "region", "style", "template", "html", "sections", "qa")
 
 
 def regions() -> list[str]:

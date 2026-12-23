@@ -1,7 +1,8 @@
 # Report templates
 
 Three kinds. The agent fills `{…}` from the facts sheet. Markdown here; the final render is HTML/PDF
-through `report-dashboard` (weather-skills-plotting), which embeds the images and their provenance.
+through `report-dashboard` (weather-skills-plotting) with the page in the `html` part, which embeds the
+images and their provenance.
 Layout target: A4, text column + figure column (figure beside the paragraph that cites it).
 
 ## 1. `seasonal-monitor` (default; observed season to date + forecast)

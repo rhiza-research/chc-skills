@@ -40,7 +40,8 @@ you inspected, and is written into the facts sheet before you write prose.
    each fact block with `fewsnet-report-facts --show facts.json --block NAME` before you write about it.
 
 4. **Write.** Follow `task`, `style`, `template`, `sections` and the region profile. Key Messages last,
-   from the body.
+   from the body. Deliver the page with the `html` template through `report-dashboard`, not its
+   decision-brief template.
 
 5. **Check.** Run `fewsnet-report-check` on the draft with `facts.json` and the region. Fix every
    untraceable number and every shape warning, then go through `qa`.

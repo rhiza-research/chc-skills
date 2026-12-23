@@ -218,6 +218,8 @@ class _HtmlToMarkdown(html.parser.HTMLParser):
         self.out: list[str] = []
         self.skip = 0
         self.stamp = 0
+        # inside <figure>: the image and its caption become one ![caption](src)
+        self.figure: dict | None = None
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
@@ -234,7 +236,14 @@ class _HtmlToMarkdown(html.parser.HTMLParser):
         elif tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
             self.out.append("\n\n" + "#" * int(tag[1]) + " ")
         elif tag == "li":
-            self.out.append("\n- ")
+            self.out.append("\n\n- ")  # each list item is its own paragraph (a Key Message)
+        elif tag == "figure":
+            self.figure = {"src": None, "alt": "", "caption": [], "in_caption": False}
+        elif tag == "img" and self.figure is not None:
+            self.figure["src"] = self.figure["src"] or a.get("src") or ""
+            self.figure["alt"] = self.figure["alt"] or a.get("alt") or ""
+        elif tag == "figcaption" and self.figure is not None:
+            self.figure["in_caption"] = True
         elif tag == "img":
             self.out.append(f"\n\n![{a.get('alt') or ''}]({a.get('src') or ''})\n\n")
         elif tag in self.BLOCK or tag == "pre":
@@ -246,14 +255,26 @@ class _HtmlToMarkdown(html.parser.HTMLParser):
             return
         if tag in self.SKIP:
             self.skip = max(0, self.skip - 1)
+        elif tag == "figcaption" and self.figure is not None:
+            self.figure["in_caption"] = False
+        elif tag == "figure" and self.figure is not None:
+            f, self.figure = self.figure, None
+            caption = " ".join("".join(f["caption"]).split()) or f["alt"]
+            if f["src"] is not None:
+                self.out.append(f"\n\n![{caption}]({f['src']})\n\n")
         elif not self.skip and (
             tag in self.BLOCK or tag in ("pre", "ul", "ol") or tag[:1] == "h" and tag[1:].isdigit()
         ):
             self.out.append("\n\n")
 
     def handle_data(self, data):
-        if not self.skip and not self.stamp:
-            self.out.append(data)
+        if self.skip or self.stamp:
+            return
+        if self.figure is not None:
+            if self.figure["in_caption"]:
+                self.figure["caption"].append(data)
+            return
+        self.out.append(data)
 
 
 def html_to_markdown(text: str) -> str:

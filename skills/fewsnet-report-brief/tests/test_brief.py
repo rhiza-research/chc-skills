@@ -26,3 +26,11 @@ def test_unknown_region(mod, capsys):
     with pytest.raises(SystemExit):
         run_skill(mod.brief, "--region", "atlantis")
     assert "no region profile" in capsys.readouterr().err
+
+
+def test_html_part(mod, capsys):
+    run_skill(mod.brief, "--region", "southern_africa", "--part", "html")
+    out = capsys.readouterr().out
+    assert "<!-- part: html -->" in out
+    assert "report-dashboard" in out and "Not an official FEWS NET product" in out
+    assert '<section class="km">' in out
