@@ -292,10 +292,35 @@ def build_plan(
     return plan, v
 
 
+def format_steps(p: dict, first: int = 1, last: int | None = None) -> str:
+    """The run list as numbered lines, for agents that can only see printed output."""
+    run = p["run"]
+    last = min(last or len(run), len(run))
+    head = (
+        f"# {p['report']['region']} seasonal monitor, issue {p['report']['issue_date']}, data through "
+        f"{p['report']['data_through']}: steps {first}-{last} of {len(run)}. Run each from the plan's folder, "
+        "in order; a step whose earlier step for the same item failed can be skipped."
+    )
+    lines = [head]
+    for i in range(first, last + 1):
+        step = run[i - 1]
+        lines.append(f"STEP {i} [{step['for']}] {step['skill']} {step['args']}")
+        if step.get("note"):
+            lines.append(f"  note: {step['note']}")
+    if last < len(run):
+        lines.append(f"# more: --show PLAN.json --steps {last + 1}-{len(run)}")
+    return "\n".join(lines)
+
+
+def _print(text: str) -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    print(text)
+
+
 @weather_skill(name="fewsnet-report-plan", version=_SKILL_VERSION)
 @weather_skill.argument(
     "--region",
-    required=True,
     help="Region recipe: southern_africa, east_africa, west_africa (--list-regions).",
 )
 @weather_skill.argument("--date", help="Issue date of the report, YYYY-MM-DD. Default: today.")
@@ -312,7 +337,26 @@ def build_plan(
 @weather_skill.argument(
     "--list-regions", action="store_true", probe=True, help="Print the region recipes and exit."
 )
-def plan(region, date, data_through, analyst_notes, list_regions=False, output=None, **kwargs):
+@weather_skill.argument(
+    "--show",
+    type=Path,
+    probe=True,
+    help="Print the numbered run steps of an existing plan.json and exit (no -o).",
+)
+@weather_skill.argument(
+    "--steps", help="With --show: a range of steps to print, e.g. 10-20. Default: all."
+)
+def plan(
+    region=None,
+    date=None,
+    data_through=None,
+    analyst_notes=None,
+    list_regions=False,
+    show=None,
+    steps=None,
+    output=None,
+    **kwargs,
+):
     """Plan a FEWS NET-style seasonal monitor for a region and issue date: the active seasons, each figure and fact block with the skill calls that make it, and the gaps to state."""
     import yaml
 
@@ -320,6 +364,22 @@ def plan(region, date, data_through, analyst_notes, list_regions=False, output=N
     if list_regions:
         print("\n".join(names))
         return None
+    if show is not None:
+        if not Path(show).is_file():
+            raise UsageError(f"no plan at {show}")
+        first, last = 1, None
+        if steps:
+            try:
+                a, _, b = steps.partition("-")
+                first, last = int(a), int(b) if b else int(a)
+            except ValueError:
+                raise UsageError(f"--steps takes a range like 10-20, got {steps!r}.") from None
+        _print(format_steps(json.loads(Path(show).read_text(encoding="utf-8")), first, last))
+        return None
+    if not region:
+        raise UsageError("--region is required (or --show PLAN.json, --list-regions).")
+    if output is None:
+        raise UsageError("-o PLAN.json is required.")
     if region not in names:
         raise UsageError(f"no region recipe {region!r}; one of {', '.join(names)}.")
     recipe = yaml.safe_load((RECIPES / f"{region}.yaml").read_text(encoding="utf-8"))
@@ -350,6 +410,7 @@ def plan(region, date, data_through, analyst_notes, list_regions=False, output=N
         f"data through {p['report']['data_through']}",
         file=sys.stderr,
     )
+    _print(format_steps(p))
     return out
 
 

@@ -25,16 +25,19 @@ you inspected, and is written into the facts sheet before you write prose.
 
 1. **Plan.** Run `fewsnet-report-plan` with the region and issue date. It writes `plan.json`: the report
    metadata, the active seasons, every figure with the skill call that makes it, every fact block with the
-   skill calls that compute it, and the gaps to state. Add the analyst's notes (field reports, the regional
+   skill calls that compute it, and the gaps to state. It prints every step numbered (`STEP 1 …`); work
+   from that list. If it scrolled away, print it again with `fewsnet-report-plan --show plan.json
+   [--steps 10-20]`; do not rely on opening the JSON file. Add the analyst's notes (field reports, the regional
    climate outlook statement) if any were given.
 
-2. **Fetch and compute.** Run the calls in `plan.json` in order (`figures`, then `facts`, then `context`),
-   keeping the output names. When a call fails because a product is not yet published for that period
+2. **Fetch and compute.** Run every STEP in order, from the plan's folder, keeping the output names.
+   Do not assemble the facts until all steps have run. When a call fails because a product is not yet published for that period
    (monthly soil moisture appears about a week after the month ends), rerun it for the previous period and
    change that figure's `shows` line to match. Look at each figure.
 
 3. **Assemble the facts.** Run `fewsnet-report-facts` on `plan.json`, the fact JSONs and the context
-   files. Its `facts.json` is the only source of numbers for the text.
+   files. Its `facts.json` is the only source of numbers for the text. It prints the pack's overview; print
+   each fact block with `fewsnet-report-facts --show facts.json --block NAME` before you write about it.
 
 4. **Write.** Follow `task`, `style`, `template`, `sections` and the region profile. Key Messages last,
    from the body.

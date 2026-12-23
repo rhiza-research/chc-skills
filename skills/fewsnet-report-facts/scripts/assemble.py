@@ -126,9 +126,82 @@ def compact(part: dict, min_share: float) -> dict:
     return out
 
 
+OVERVIEW_KEYS = (
+    "report",
+    "seasons",
+    "figures",
+    "analyst_notes",
+    "gaps",
+    "notes_for_writer",
+    "context",
+)
+
+
+def overview(facts: dict) -> str:
+    """Everything but the fact blocks, plus a one-line index of the blocks."""
+    head = {k: facts[k] for k in OVERVIEW_KEYS if k in facts}
+    lines = [
+        "# facts pack overview (the fact blocks are listed at the end)",
+        json.dumps(head, indent=1, ensure_ascii=False),
+    ]
+    blocks = facts.get("observations_and_forecasts", {})
+    lines.append(
+        f"# {len(blocks)} fact blocks; print each with --show FACTS.json --block NAME (or --block all):"
+    )
+    for name, b in blocks.items():
+        lines.append(f"- {name}: {b.get('describe')} [{b.get('units')}]")
+    return "\n".join(lines)
+
+
+def _print(text: str) -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    print(text)
+
+
+def compact_text(block: dict) -> str:
+    """One line per country, admin-1 unit or zone, so a block reads as a short table."""
+    lines = []
+    for key, val in block.items():
+        if isinstance(val, list):
+            lines.append(f"{key}:")
+            lines += [f"  {json.dumps(v, ensure_ascii=False)}" for v in val]
+        elif isinstance(val, dict):
+            lines.append(f"{key}:")
+            lines += [f"  {k}: {json.dumps(v, ensure_ascii=False)}" for k, v in val.items()]
+        else:
+            lines.append(f"{key}: {val}")
+    return "\n".join(lines)
+
+
+def show_pack(path: Path, block: list[str] | None) -> None:
+    if not path.is_file():
+        raise UsageError(f"no facts pack at {path}")
+    facts = json.loads(path.read_text(encoding="utf-8"))
+    if not block:
+        _print(overview(facts))
+        return
+    blocks = facts.get("observations_and_forecasts", {})
+    names = list(blocks) if block == ["all"] else block
+    unknown = [n for n in names if n not in blocks]
+    if unknown:
+        raise UsageError(f"no fact block {', '.join(unknown)}; the pack has {', '.join(blocks)}.")
+    for n in names:
+        _print(f"# fact block {n}\n" + compact_text(blocks[n]))
+
+
 @weather_skill(name="fewsnet-report-facts", version=_SKILL_VERSION)
+@weather_skill.argument("--plan", type=Path, help="plan.json from fewsnet-report-plan.")
 @weather_skill.argument(
-    "--plan", type=Path, required=True, help="plan.json from fewsnet-report-plan."
+    "--show",
+    type=Path,
+    probe=True,
+    help="Print an existing facts.json and exit (no -o): the overview, or the blocks named with --block.",
+)
+@weather_skill.argument(
+    "--block",
+    action="append",
+    help="With --show: a fact block to print in full (repeat), or all. Default: the overview.",
 )
 @weather_skill.argument(
     "--part",
@@ -148,8 +221,15 @@ def compact(part: dict, min_share: float) -> dict:
     default=0.2,
     help="Admin-1 units with less data coverage (valid_share) are left out of admin_1_means. Default: 0.2.",
 )
-def assemble(plan, part, context, min_share, output, **kwargs):
+def assemble(
+    plan=None, part=None, context=None, min_share=0.2, show=None, block=None, output=None, **kwargs
+):
     """Assemble the facts pack for a FEWS NET-style report from its plan, the region-facts JSONs and the ENSO and IOD files."""
+    if show is not None:
+        show_pack(Path(show), block)
+        return None
+    if plan is None or output is None:
+        raise UsageError("--plan PLAN.json and -o FACTS.json are required (or --show FACTS.json).")
     plan_path = Path(plan)
     if not plan_path.is_file():
         raise UsageError(f"no plan at {plan_path}")
@@ -211,6 +291,7 @@ def assemble(plan, part, context, min_share, output, **kwargs):
         f"{out.stat().st_size // 1024} KB",
         file=sys.stderr,
     )
+    _print(overview(facts))
     return out
 
 

@@ -1,6 +1,8 @@
 # Writing task: draft the report from the facts pack
 
 Everything you may state comes from `facts.json` (from `fewsnet-report-facts`) and the figures it lists.
+Read the pack with `fewsnet-report-facts --show facts.json` (overview) and `--show facts.json --block NAME`
+(one block in full), not by opening the file.
 You have no other data.
 
 Read the facts pack: `report` (dates, countries, region), `seasons`, `figures` (what each shows, its file

@@ -65,3 +65,13 @@ def test_west_africa_off_season_refused(mod, tmp_path, capsys):
 def test_unknown_template_variable(mod):
     with pytest.raises(mod.UsageError):
         mod.fill("{no_such_var}", mod._Vars({}))
+
+
+def test_prints_steps_and_show(mod, tmp_path, capsys):
+    p, _ = _plan(mod, tmp_path, "southern_africa", "2027-03-04")
+    out = capsys.readouterr().out
+    assert f"STEP {len(p['run'])} [" in out and "STEP 1 [figure 1]" in out
+    run_skill(mod.plan, "--show", str(tmp_path / "plan.json"), "--steps", "2-3")
+    out = capsys.readouterr().out
+    assert "STEP 2 [" in out and "STEP 3 [" in out and "STEP 4 [" not in out
+    assert "--steps 4-" in out

@@ -64,3 +64,12 @@ def test_missing_part(mod, tmp_path, capsys):
             str(tmp_path / "f.json"),
         )
     assert "missing" in capsys.readouterr().err
+
+
+def test_show(mod, tmp_path, capsys):
+    out = tmp_path / "facts.json"
+    run_skill(mod.assemble, "--plan", str(_setup(tmp_path)), "-o", str(out))
+    assert "- season_poa: rain as % of average" in capsys.readouterr().out
+    run_skill(mod.assemble, "--show", str(out), "--block", "season_poa")
+    text = capsys.readouterr().out
+    assert '{"name": "Malawi", "mean": 81.4' in text and "North (Malawi)" in text

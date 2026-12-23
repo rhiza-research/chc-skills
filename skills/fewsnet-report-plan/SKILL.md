@@ -16,19 +16,22 @@ Expands the region's bundled recipe for one issue date into a plan of skill call
 
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/plan.py --region southern_africa [--date YYYY-MM-DD] [--data-through YYYY-MM-DD] [--analyst-notes notes.md] -o REPORT/plan.json
-uv run ${CLAUDE_SKILL_DIR}/scripts/plan.py --region southern_africa --list-regions
+uv run ${CLAUDE_SKILL_DIR}/scripts/plan.py --show REPORT/plan.json [--steps 10-20]
+uv run ${CLAUDE_SKILL_DIR}/scripts/plan.py --list-regions
 ```
 
 ### Arguments
-- `--region` — the recipe: `southern_africa`, `east_africa`, `west_africa`.
+- `--region` — the recipe: `southern_africa`, `east_africa`, `west_africa`. Required unless `--show` or `--list-regions`.
 - `--date` — the issue date. Default: today.
 - `--data-through` — last day of observed data. Default: the end of the last complete pentad two days before the issue date.
 - `--analyst-notes` — a text or markdown file of field reports and official statements (the regional climate outlook, reservoir levels), one per paragraph. They go into `analyst_notes`, and the "no field reports" gap is dropped.
 - `--list-regions` — print the recipe names and exit.
-- `-o`, `--output` — the plan, `.json`.
+- `--show` — print the numbered run steps of an existing `plan.json` and exit, with no `-o`.
+- `--steps` — with `--show`, a range of steps such as `10-20` (or one step, `12`). Default: all.
+- `-o`, `--output` — the plan, `.json`. Required unless `--show` or `--list-regions`.
 
 ### Output
-`plan.json` with:
+Prints every run step, numbered (`STEP 12 [fact wrsi_anomaly] fews-net-fetch …`, with any note under it), and writes `plan.json` with:
 - `report` (region, dates, countries, profile), `seasons.in_progress`, `analyst_notes`, `notes_for_writer`, `gaps`.
 - `figures`: number, file (`figures/figN.png`), `shows`, `source_line`, the fact blocks it carries, and a `note` for the writer where needed.
 - `run`: the skill calls in order, each `{for, skill, args}`, some with a `note`. Paths are relative to the plan's folder (`figures/`, `facts/`, `work/`).
@@ -37,6 +40,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/plan.py --region southern_africa --list-regio
 Recipes with named areas (East Africa: Karamoja, Liben, …) also write `zones.json` beside the plan, for `region-facts --groups`.
 
 ### Notes
+- Work from the printed steps (or `--show`), not by opening `plan.json`: a file reader that shows only parts of a file (as on weather chat) misses steps.
 - Run the `run` calls in order from the plan's folder. A call that fails because a product is not yet out (a monthly layer not yet on the data portal; a forecast not yet issued) is rerun for the period before; update that figure's `shows` line and the fact's `--describe` to match.
 - When observed data are under 40 days old the rainfall facts use the preliminary CHIRPS layers; older periods use final CHIRPS.
 - Figures follow the season: onset maps early in the season, WRSI once crops are in, the seasonal outlook while the next season is ahead.
