@@ -42,7 +42,7 @@ Recipes with named areas (East Africa: Karamoja, Liben, …) also write `zones.j
 ### Notes
 - Work from the printed steps (or `--show`), not by opening `plan.json`: a file reader that shows only parts of a file (as on weather chat) misses steps.
 - Run the `run` calls in order from the plan's folder. A call that fails because a product is not yet out (a monthly layer not yet on the data portal; a forecast not yet issued) is rerun for the period before; update that figure's `shows` line and the fact's `--describe` to match.
-- When observed data are under 40 days old the rainfall facts use the preliminary CHIRPS layers; older periods use final CHIRPS.
+- Rainfall facts read `chirps-latest` layers from `fews-net-fetch`: final CHIRPS where it exists and preliminary CHIRPS for the weeks after it, so a window across a month end is complete. When the data are under 40 days old the descriptions say the latest weeks are preliminary.
 - Figures follow the season: onset maps early in the season, WRSI once crops are in, the seasonal outlook while the next season is ahead.
 
 ### Example
@@ -60,6 +60,6 @@ Template variables in `shows`, `note` and `args`:
 - Dates: `issue_date`, `issue_label`, `issue_month` (YYYY-MM), `data_through`.
 - Pentads: `pentad` (1-72), `pentad2` (two digits, CHC file names), `pentad_start`, `pentad_label`; the last 2 and 6 pentads `p2_start`, `p2_label`, `p6_start`, `p6_label`.
 - The last complete dekad and month: `dekad_start`, `dekad_end`, `dekad_label`, `month_start`, `month_end`, `month_label`, and the month before it `prev_month_start`, `prev_month_end`, `prev_month_label`.
-- `chirps_layer` (`chirps-prelim` or `chirps`) and `chirps_note`; `forecast_is_current`; `n` and `out` (the figure's number and file).
+- `chirps_layer` (`chirps-latest`: final CHIRPS, then the preliminary pentads after it) and `chirps_note`; `forecast_is_current`; `n` and `out` (the figure's number and file).
 - Per season in progress, `{<id>.start}`, `{<id>.label}`, `{<id>.pentads}`, `{<id>.pentads2}`, `{<id>.year}`; in a season's `name`, `{y1}` and `{y2}` (its start and end years).
 - Anything under `vars`. An unknown variable stops the plan with an error.

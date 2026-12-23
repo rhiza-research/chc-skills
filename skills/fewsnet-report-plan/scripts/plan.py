@@ -127,8 +127,9 @@ def dates(issue: dt.date, through: dt.date, today: dt.date) -> dict:
         "prev_month_start": pm0.isoformat(),
         "prev_month_end": pm1.isoformat(),
         "prev_month_label": f"{MONTH_NAMES[pm0.month - 1]} {pm0.year}",
-        "chirps_layer": "chirps-prelim" if recent else "chirps",
-        "chirps_note": "preliminary CHIRPS" if recent else "final CHIRPS",
+        # final CHIRPS joined with the preliminary pentads after it (fews-net-fetch chirps-latest_*)
+        "chirps_layer": "chirps-latest",
+        "chirps_note": "final CHIRPS, the latest weeks preliminary" if recent else "final CHIRPS",
         "forecast_is_current": (today - issue).days <= 3,
     }
 
