@@ -19,7 +19,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/check.py --draft REPORT/report.md --facts REP
 ```
 
 ### Arguments
-- `--draft` — the draft, markdown, with figures as `![Figure N. title](file)` and `Source:` lines.
+- `--draft` — the draft report, with figures as `![Figure N. title](file)` and `Source:` lines: markdown (`.md`), or an HTML page that holds it (`.html`, either the markdown inside `<pre>` or rendered headings, paragraphs and `<img>` figures). For HTML only the page text is checked: styling, scripts and the stored processing history are ignored.
 - `--facts` — `facts.json` from `fewsnet-report-facts`.
 - `--region` — the report shape to check: `southern_africa` or `east_africa`. Default: the pack's `report.profile`; other regions get no length or number checks.
 - `--strict` — exit with an error while any warning remains.

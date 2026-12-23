@@ -59,5 +59,6 @@ the likely cause (onset, distribution, a dry month), and what it means for crops
    (shortened) and the fact path(s) that support it (e.g.
    `observations_and_forecasts.season_anom_mm.countries.Malawi.mean`).
 
+Save the draft as `report.md`; if no tool can save a `.md` file, an HTML page holding the markdown (in `<pre>`) or the rendered report works too, and the check reads only its text.
 Then run `fewsnet-report-check --draft report.md --facts facts.json` (the region comes from the pack) and fix every
 `untraceable_numbers` entry that is yours, and every shape warning.

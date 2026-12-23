@@ -8,12 +8,14 @@
 
 from __future__ import annotations
 
+import html.parser
 import json
 import math
 import re
 import statistics
 import sys
 from pathlib import Path
+from typing import ClassVar
 
 from weather_skills_core import DataError, UsageError, weather_skill
 
@@ -189,8 +191,98 @@ def check_draft(md: str, facts: dict, region: str | None) -> dict:
     return res
 
 
+class _HtmlToMarkdown(html.parser.HTMLParser):
+    """Rebuild the markdown structure of an HTML draft: headings, paragraphs, list items, images.
+
+    Text inside <head>, <script>, <style>, <svg> and the provenance stamp is dropped; the processing
+    history sits in a <meta> attribute, which is never text. Markdown kept in <pre> stays as written.
+    """
+
+    SKIP: ClassVar[set[str]] = {"head", "script", "style", "svg", "noscript", "template"}
+    BLOCK: ClassVar[set[str]] = {
+        "p",
+        "div",
+        "section",
+        "article",
+        "header",
+        "footer",
+        "figure",
+        "figcaption",
+        "br",
+        "tr",
+        "table",
+    }
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.out: list[str] = []
+        self.skip = 0
+        self.stamp = 0
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if self.stamp:
+            self.stamp += tag == "div"
+            return
+        if tag == "div" and a.get("id") == "weather_skills_stamp":
+            self.stamp = 1
+            return
+        if tag in self.SKIP:
+            self.skip += 1
+        elif self.skip:
+            return
+        elif tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
+            self.out.append("\n\n" + "#" * int(tag[1]) + " ")
+        elif tag == "li":
+            self.out.append("\n- ")
+        elif tag == "img":
+            self.out.append(f"\n\n![{a.get('alt') or ''}]({a.get('src') or ''})\n\n")
+        elif tag in self.BLOCK or tag == "pre":
+            self.out.append("\n\n")
+
+    def handle_endtag(self, tag):
+        if self.stamp:
+            self.stamp -= tag == "div"
+            return
+        if tag in self.SKIP:
+            self.skip = max(0, self.skip - 1)
+        elif not self.skip and (
+            tag in self.BLOCK or tag in ("pre", "ul", "ol") or tag[:1] == "h" and tag[1:].isdigit()
+        ):
+            self.out.append("\n\n")
+
+    def handle_data(self, data):
+        if not self.skip and not self.stamp:
+            self.out.append(data)
+
+
+def html_to_markdown(text: str) -> str:
+    parser = _HtmlToMarkdown()
+    parser.feed(text)
+    parser.close()
+    md = "".join(parser.out)
+    md = re.sub(r"[ \t]*\n[ \t]*", "\n", md)  # trim around line breaks
+    md = re.sub(r"\n{3,}", "\n\n", md)
+    return md.strip() + "\n"
+
+
+def read_draft(path: Path) -> str:
+    text = path.read_text(encoding="utf-8")
+    if path.suffix.lower() in (".html", ".htm") or text.lstrip()[:15].lower().startswith(
+        ("<!doctype", "<html")
+    ):
+        return html_to_markdown(text)
+    return text
+
+
 @weather_skill(name="fewsnet-report-check", version=_SKILL_VERSION, output=False)
-@weather_skill.argument("--draft", type=Path, required=True, help="The draft report, markdown.")
+@weather_skill.argument(
+    "--draft",
+    type=Path,
+    required=True,
+    help="The draft report: markdown (.md), or an HTML page holding it (.html; its styling, scripts and "
+    "processing history are ignored).",
+)
 @weather_skill.argument(
     "--facts", type=Path, required=True, help="facts.json from fewsnet-report-facts."
 )
@@ -211,7 +303,7 @@ def check(draft, facts, region, strict, **kwargs):
             raise UsageError(f"no such file: {path}")
     pack = json.loads(Path(facts).read_text(encoding="utf-8"))
     region = region or pack.get("report", {}).get("profile")
-    res = check_draft(Path(draft).read_text(encoding="utf-8"), pack, region)
+    res = check_draft(read_draft(Path(draft)), pack, region)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     print(json.dumps(res, indent=1, ensure_ascii=False))
