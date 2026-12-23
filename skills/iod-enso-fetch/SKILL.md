@@ -19,6 +19,7 @@ Downloads a BoM IOD or ENSO graph as a PNG, or the index values behind it as a Z
 | `roni` | NOAA CPC | 3-month running mean | 1950 on | NOAA's official ENSO index: classifying El Niño / La Niña seasons, analog years, and seasonal correlations. |
 | `cpc-relative-nino3.4-monthly` | NOAA CPC | month | 1949-12 on | Monthly correlations or regressions over the longest record; the unsmoothed series RONI averages. |
 | `cpc-relative-nino3.4-weekly` | NOAA CPC | week | 1981-09 on | Sub-monthly timing: onset, peak and decay, or lagged correlations with weekly rainfall. |
+| `cpc-enso-outlook` | NOAA CPC | 3-month season | current issue | The official outlook: alert status (El Niño / La Niña Watch or Advisory), synopsis, and La Niña / neutral / El Niño probabilities and RONI percentiles per season, for the ENSO paragraph of an outlook or report. |
 | `enso`, `relative-nino3.4` | BoM | week | 2008-07 on | BoM's ENSO index: its current value and graph, matching BoM's ENSO updates. |
 | `nino3.4` | BoM | week | 2008-07 on | Traditional Niño3.4, only to match older work that used it. |
 | `iod` | BoM | week | 2008-07 on | Indian Ocean Dipole Mode Index. |
@@ -67,6 +68,7 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/fetch.py --index INDEX --product forecast --p
 - The 99 plume members exist only in the PNG; the Zarr holds the ensemble mean and category percentages.
 - The current month's mean can be NaN in the forecast table.
 - A CPC index (`roni`, `cpc-relative-nino3.4-monthly`, `cpc-relative-nino3.4-weekly`) with `--product forecast`, `--format figure`, or a non-`.zarr` `-o` exits 2.
+- `cpc-enso-outlook` as data is a Zarr with dim `season` (`DJF`, `JFM`, …): `prob_la_nina`, `prob_neutral`, `prob_el_nino` (`percent`) and `roni_outlook` (`season` × `percentile` 5…95, °C), with attrs `issued`, `alert_status`, `synopsis`, `captions` and `source_url`, read from CPC's ENSO discussion, probabilities and RONI outlook pages. As a figure (`-o *.png`) it is the RONI outlook plume. With `--date` (data only) it reads CPC's monthly archive of the ENSO Diagnostic Discussion and takes the issue in force on that day (the latest issued on or before it): a scalar `enso_alert` (−2 La Niña Advisory … 0 not active … 2 El Niño Advisory, as `flag_values` / `flag_meanings`) with `issued`, `alert_status` and `synopsis`. CPC does not archive the probability and RONI tables, so a past issue has no `prob_*` or `roni_outlook`.
 
 ### Example
 ```bash

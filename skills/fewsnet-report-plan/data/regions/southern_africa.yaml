@@ -1,0 +1,273 @@
+# Southern Africa seasonal monitor recipe. Templates use the plan's variables ({data_through}, {month_label},
+# {main.start}, ...; see the plan skill's SKILL.md). Items with `months` apply only when data_through falls
+# in one of those months; `season` only while that season is in progress.
+region: Southern Africa
+profile: southern_africa
+countries: {COD: DR Congo, AGO: Angola, TZA: Tanzania, ZMB: Zambia, MWI: Malawi, MOZ: Mozambique, MDG: Madagascar,
+            NAM: Namibia, BWA: Botswana, ZWE: Zimbabwe, ZAF: South Africa, LSO: Lesotho, SWZ: Eswatini}
+data_lag_days: 2
+vars:
+  bbox: 6/8/-36/52
+  ee: https://data.chc.ucsb.edu/products/Early_Estimates/v3/Seasonal_Rainfall/observed/africa_southern
+
+seasons:
+  - id: main
+    name: "{y1}/{y2} main agricultural season (October-May)"
+    months: [10, 11, 12, 1, 2, 3, 4, 5]
+    start_month: 10
+  - id: peak
+    name: "December-February, the core of the rainy season"
+    months: [12, 1, 2]
+    start_month: 12
+seasons_ended:
+  - text: "The 2026/2027 season ended in May-June; June-September is the dry season across most of the region south of about 10°S."
+    months: [6, 7, 8, 9]
+
+figures:
+  - id: season_rain
+    season: main
+    months: [10, 11, 12, 1, 2, 3, 4]
+    shows: "CHIRPS rainfall anomaly (mm) for {main.label} against the 1991-2020 average (CHC Early Estimates; the last pentads preliminary)"
+    source_line: "UCSB Climate Hazards Center"
+    steps:
+      - skill: chc-figure-fetch
+        args: --product early-estimate --region africa_southern --season oct_to_apr --stat Anomaly --date {data_through} -o {out}
+    facts:
+      - id: season_anom_mm
+        steps:
+          - skill: region-facts
+            args: >-
+              --tif {ee}/oct_to_apr/tifs/archive/Anomaly_{main.pentads2}PentAccum_{main.year}_p{pentad2}.tif
+              --countries COD,AGO,TZA,ZMB,MWI,MOZ,MDG,NAM,BWA,ZWE,ZAF,LSO,SWZ --name season_anom_mm --units mm
+              --describe "CHIRPS rainfall {main.label} minus the 1991-2020 average, mm (CHC Early Estimates)"
+              --classes "<-100,<-50,<-25,>25,>50,>100" -o facts/season_anom_mm.json
+      - id: season_poa
+        steps:
+          - skill: region-facts
+            args: >-
+              --tif {ee}/oct_to_apr/tifs/archive/POA_{main.pentads2}PentAccum_{main.year}_p{pentad2}.tif
+              --countries COD,AGO,TZA,ZMB,MWI,MOZ,MDG,NAM,BWA,ZWE,ZAF,LSO,SWZ --name season_poa --units "% of 1991-2020 average"
+              --describe "CHIRPS rainfall {main.label} as percent of the 1991-2020 average (CHC Early Estimates)"
+              --classes "<50,<75,<90,>110,>125" -o facts/season_poa.json
+
+  - id: peak_rain
+    season: peak
+    shows: "CHIRPS rainfall as percent of the 1991-2020 average for {peak.label} (CHC Early Estimates)"
+    source_line: "UCSB Climate Hazards Center"
+    steps:
+      - skill: chc-figure-fetch
+        args: --product early-estimate --region africa_southern --season dec_to_feb --stat POA --date {data_through} -o {out}
+    facts:
+      - id: peak_poa
+        steps:
+          - skill: region-facts
+            args: >-
+              --tif {ee}/dec_to_feb/tifs/archive/POA_{peak.pentads2}PentAccum_{peak.year}_p{pentad2}.tif
+              --countries COD,AGO,TZA,ZMB,MWI,MOZ,MDG,NAM,BWA,ZWE,ZAF,LSO,SWZ --name peak_poa --units "% of 1991-2020 average"
+              --describe "CHIRPS rainfall {peak.label} as percent of the 1991-2020 average (CHC Early Estimates)"
+              --classes "<50,<75,<90,>110,>125" -o facts/peak_poa.json
+
+  - id: recent_rain
+    shows: "CHIRPS rainfall anomaly (mm) for (a) {pentad_label} and (b) {p6_label}, against the 1991-2020 average (CHC Early Estimates)"
+    source_line: "UCSB Climate Hazards Center"
+    steps:
+      - skill: chc-figure-fetch
+        args: --product early-estimate-recent --region africa_southern --window 1 --stat Anomaly --date {data_through} -o work/recent_1p.png
+      - skill: chc-figure-fetch
+        args: --product early-estimate-recent --region africa_southern --window 6 --stat Anomaly --date {data_through} -o work/recent_6p.png
+      - skill: figure-panels
+        args: >-
+          -i "work/recent_1p.png={pentad_label}" -i "work/recent_6p.png={p6_label}" --letters
+          --caption "Source: UCSB Climate Hazards Center, CHIRPS Early Estimates" -o {out}
+    facts:
+      - id: recent_anom_mm
+        steps:
+          - skill: fews-net-fetch
+            args: --usgs-layer {chirps_layer}_global_pentad_anom --start-time {p6_start} --end-time {data_through} --bbox {bbox} -o work/pentad_anom.zarr
+          - skill: summarize-dim
+            args: -i work/pentad_anom.zarr --dim time --method sum -o work/recent_anom.zarr
+            note: "Check that the summed Zarr holds 6 pentads; if the latest is not yet published, say which period the facts cover."
+          - skill: region-facts
+            args: >-
+              --zarr work/recent_anom.zarr --var precip_anomaly --countries COD,AGO,TZA,ZMB,MWI,MOZ,MDG,NAM,BWA,ZWE,ZAF,LSO,SWZ
+              --name recent_anom_mm --units mm
+              --describe "CHIRPS rainfall {p6_label} minus the average of those pentads, mm ({chirps_note}, USGS FEWS NET Data Portal)"
+              --classes "<-50,<-25,>25,>50" -o facts/recent_anom_mm.json
+
+  - id: onset
+    months: [10, 11, 12, 1]
+    shows: "Start-of-season anomaly (dekads early or late against the average) for the October-May maize season, as of {dekad_label} (USGS GeoWRSI)"
+    source_line: "USGS EROS"
+    steps:
+      - skill: fews-net-fetch
+        args: --usgs-graphic wrsi --geo southern --opt run=southern --opt layer=sos_anomaly --end-time {dekad_end} -o {out}
+    facts:
+      - id: sos_anomaly
+        steps:
+          - skill: fews-net-fetch
+            args: --region southern --wrsi-season sa -v sos_anomaly --start-time {dekad_start} --end-time {dekad_end} -o work/sos.zarr
+          - skill: region-facts
+            args: >-
+              --zarr work/sos.zarr --var sos_anomaly --countries COD,AGO,TZA,ZMB,MWI,MOZ,MDG,NAM,BWA,ZWE,ZAF,LSO,SWZ
+              --name sos_anomaly --units "dekads (positive = early)"
+              --describe "Start-of-season anomaly for the October-May maize season as of {dekad_label}, dekads (USGS GeoWRSI, CHIRPS); only cells where the season has started"
+              --classes "<=-2,<0,>0,>=2" -o facts/sos_anomaly.json
+
+  - id: wrsi
+    months: [12, 1, 2, 3, 4, 5]
+    shows: "Extended WRSI (end-of-season crop water satisfaction, assuming average rain from here) for October-May maize, percent of the median, as of {dekad_label} (USGS GeoWRSI)"
+    source_line: "USGS EROS"
+    steps:
+      - skill: fews-net-fetch
+        args: --usgs-graphic wrsi --geo southern --opt run=southern --opt layer=wrsi_anomaly --end-time {dekad_end} -o {out}
+    facts:
+      - id: wrsi_anomaly
+        steps:
+          - skill: fews-net-fetch
+            args: --region southern --wrsi-season sa -v wrsi_anomaly --start-time {dekad_start} --end-time {dekad_end} -o work/wrsi.zarr
+          - skill: region-facts
+            args: >-
+              --zarr work/wrsi.zarr --var wrsi_anomaly --countries COD,AGO,TZA,ZMB,MWI,MOZ,MDG,NAM,BWA,ZWE,ZAF,LSO,SWZ
+              --name wrsi_anomaly --units "% of median"
+              --describe "Extended WRSI for October-May maize as percent of the median, as of {dekad_label} (USGS GeoWRSI, CHIRPS + ETos); only cells where the season started"
+              --classes "<50,<70,<90,>110,>130" -o facts/wrsi_anomaly.json
+
+  - id: ndvi
+    shows: "eVIIRS NDVI as percent of the 2012-2021 mean for the 10 days ending {data_through} (pentad {pentad})"
+    source_line: "USGS EROS"
+    steps:
+      - skill: fews-net-fetch
+        args: --usgs-graphic ndvi-pentadal --geo southern --opt stat=pct_of_mean --end-time {data_through} -o {out}
+    facts:
+      - id: ndvi_pct
+        steps:
+          - skill: fews-net-fetch
+            args: --usgs-layer eviirsndvi_africa_pentad_pctm --start-time {pentad_start} --end-time {data_through} --bbox {bbox} --coarsen 14 -o work/ndvi_pct.zarr
+          - skill: region-facts
+            args: >-
+              --zarr work/ndvi_pct.zarr --var eviirsndvi_pctm --countries COD,AGO,TZA,ZMB,MWI,MOZ,MDG,NAM,BWA,ZWE,ZAF,LSO,SWZ
+              --name ndvi_pct --units "% of 2012-2021 mean"
+              --describe "eVIIRS NDVI for the 10 days ending {data_through} as percent of the 2012-2021 mean (USGS eVIIRS); 95-105 is near normal"
+              --classes "<80,<95,>105,>120" -o facts/ndvi_pct.json
+
+  - id: soil_moisture
+    shows: "Soil moisture (0-100 cm) for {prev_month_label} as percent of the long-term mean (USGS, FLDAS)"
+    source_line: "USGS EROS / NASA FLDAS"
+    note: >-
+      FLDAS soil moisture reaches the USGS data portal about six weeks after the month ends (the map a few weeks
+      earlier), so figure and numbers both use {prev_month_label}. If both have a later month, it may be used for both;
+      never mix months between the figure and the fact.
+    steps:
+      - skill: fews-net-fetch
+        args: --usgs-graphic soil-moisture --geo southern --opt depth=0_100cm --opt stat=pct_anomaly --end-time {prev_month_end} -o {out}
+    facts:
+      - id: soil_moisture_pct
+        steps:
+          - skill: fews-net-fetch
+            args: --usgs-layer soilmoisture-0-100cm_global_month_pctm --start-time {prev_month_start} --end-time {prev_month_end} --bbox {bbox} -o work/sm.zarr
+          - skill: region-facts
+            args: >-
+              --zarr work/sm.zarr --var soilmoisture_0_100cm_pctm --countries COD,AGO,TZA,ZMB,MWI,MOZ,MDG,NAM,BWA,ZWE,ZAF,LSO,SWZ
+              --name soil_moisture_pct --units "% of mean"
+              --describe "Soil moisture 0-100 cm for {prev_month_label} as percent of the long-term mean (USGS FEWS NET Data Portal, FLDAS)"
+              --classes "<65,<80,>120,>135" -o facts/soil_moisture_pct.json
+
+  - id: land_temperature
+    shows: "eVIIRS land surface temperature anomaly (°C) for {dekad_label}, against 2012-2021 (redrawn from the USGS FEWS NET Data Portal)"
+    source_line: "USGS EROS (redrawn from the eVIIRS LST layer)"
+    note: "Land surface temperature is the skin temperature of the ground and canopy, not air temperature; dry, bare ground runs warm. Describe it as land surface temperature."
+    steps:
+      - skill: fews-net-fetch
+        args: --usgs-layer eviirslst_global_dekad_anom --start-time {dekad_start} --end-time {dekad_end} --bbox {bbox} --coarsen 10 -o work/lst.zarr
+      - skill: chc-style-map
+        args: >-
+          -i work/lst.zarr --var eviirslst_anom --palette temp_anom --title "eVIIRS Land Surface Temperature Anomaly (°C)"
+          --period "{dekad_label} vs 2012-2021" -o {out}
+    facts:
+      - id: lst_anom
+        steps:
+          - skill: region-facts
+            args: >-
+              --zarr work/lst.zarr --var eviirslst_anom --time-index -1 --countries COD,AGO,TZA,ZMB,MWI,MOZ,MDG,NAM,BWA,ZWE,ZAF,LSO,SWZ
+              --name lst_anom --units "degC"
+              --describe "eVIIRS land surface temperature for {dekad_label} minus the 2012-2021 mean, °C (USGS eVIIRS)"
+              --classes "<-2,>2,>4" -o facts/lst_anom.json
+
+  - id: short_forecast
+    shows: "CHIRPS-GEFS 15-day rainfall forecast from {issue_label}: (a) total (mm), (b) anomaly (mm) against the CHIRPS average"
+    source_line: "UCSB Climate Hazards Center"
+    steps:
+      - skill: chirps-gefs-fetch
+        args: --date {issue_date} --product 15day -v precip -v precip_anomaly --bbox {bbox} -o work/cg15.zarr
+        note: "If {issue_date} has no forecast yet, use the latest issue before it (chirps-gefs-fetch --probe-latest 15day) and change the figure line to match."
+      - skill: convert-to-totals
+        args: -i work/cg15.zarr -o work/cg15_tot.zarr
+        note: "CHIRPS-GEFS is stored as a 15-day mean rate (mm/day); this makes the 15-day totals in mm that the map and facts show."
+      - skill: chc-style-map
+        args: -i work/cg15_tot.zarr --var precip --palette chc_ppt_total --title "CHIRPS-GEFS 15-Day Total Rainfall (mm)" --period "15 days from {issue_label}" -o work/cg_total.png
+      - skill: chc-style-map
+        args: -i work/cg15_tot.zarr --var precip_anomaly --palette chc_precip_anom_month --title "CHIRPS-GEFS 15-Day Rainfall Anomaly (mm)" --period "15 days from {issue_label}" -o work/cg_anom.png
+      - skill: figure-panels
+        args: >-
+          -i "work/cg_total.png=Total" -i "work/cg_anom.png=Anomaly" --letters --caption "Source: UCSB Climate Hazards Center, CHIRPS-GEFS" -o {out}
+    facts:
+      - id: gefs15_total
+        steps:
+          - skill: region-facts
+            args: >-
+              --zarr work/cg15_tot.zarr --var precip --countries COD,AGO,TZA,ZMB,MWI,MOZ,MDG,NAM,BWA,ZWE,ZAF,LSO,SWZ --name gefs15_total --units mm
+              --describe "CHIRPS-GEFS 15-day rainfall forecast total from {issue_label}, mm"
+              --classes "<10,<25,>50,>100" -o facts/gefs15_total.json
+      - id: gefs15_anom
+        steps:
+          - skill: region-facts
+            args: >-
+              --zarr work/cg15_tot.zarr --var precip_anomaly --countries COD,AGO,TZA,ZMB,MWI,MOZ,MDG,NAM,BWA,ZWE,ZAF,LSO,SWZ --name gefs15_anom --units mm
+              --describe "CHIRPS-GEFS 15-day rainfall forecast anomaly from {issue_label}, mm against the CHIRPS average"
+              --classes "<-25,<-10,>10,>25,>50" -o facts/gefs15_anom.json
+
+  - id: subseasonal
+    shows: "Bias-corrected SubC multi-model 30-day rainfall anomaly forecast, latest weekly issue on or before {issue_label}"
+    source_line: "UCSB Climate Hazards Center"
+    note: "Figure only. Read the issue and valid dates from the fetch output (period line) and put them in the title. Describe where it leans wet or dry, without numbers."
+    steps:
+      - skill: chc-figure-fetch
+        args: --product subc-bc --region SA --stat anomaly --date {issue_date} -o {out}
+
+  - id: seasonal_outlook
+    months: [9, 10, 11, 12, 1, 2]
+    shows: "NMME tercile probabilities for precipitation in the next three months, {issue_month} initial conditions"
+    source_line: "NOAA Climate Prediction Center"
+    note: "Figure only: describe the dominant tercile by area, no numbers. Name the season it covers from the map title."
+    steps:
+      - skill: cpc-nmme-figure-fetch
+        args: --region africa --var prec --kind prob --seasonal --ic {issue_month} -o {out}
+
+context:
+  enso:
+    file: work/enso.zarr
+    steps:
+      - skill: iod-enso-fetch
+        when: forecast_is_current
+        args: --index cpc-enso-outlook -o work/enso.zarr
+        note: "The current discussion, with the outlook probabilities."
+      - skill: iod-enso-fetch
+        when: not forecast_is_current
+        args: --index cpc-enso-outlook --date {issue_date} -o work/enso.zarr
+        note: "The discussion in force on {issue_date}; archived issues have no probability tables."
+
+notes_for_writer:
+  - text: "June to September is the dry season for most of the region: percent-of-average and mm anomalies there rest on very small totals. Say an area is dry 'as is usual at this time of year' unless the facts show a clear departure; give anomalies in mm, not percent."
+    months: [6, 7, 8, 9, 10]
+  - text: "A start of season detected in September or early October where the average onset is November-December (much of the south) was set off by early or out-of-season rain and may not be sustained: describe it as early rains that triggered an early start, not as the season being under way."
+    months: [9, 10]
+  - text: "sos_anomaly is in dekads (positive = early, negative = late); where the season has not started, valid_share is low by design. Name only areas the facts cover."
+    months: [10, 11, 12, 1]
+  - text: "In January-March, a dry spell of two to three weeks during flowering hurts maize most; when recent_anom_mm is well below average where season_poa is near normal, say that the season total hides a recent dry spell."
+    months: [1, 2, 3]
+
+gaps:
+  - "No regional climate outlook forum (SARCOF) statement in this pack unless analyst_notes holds it: do not describe the SARCOF outlook."
+  - "No reservoir, river or energy data: mention once that water storage is not assessed in this issue, and make no claim about reservoir levels."
+  - "No field reports (analyst_notes is empty): planting, crop stages, livestock, prices and markets are not known."
+  - "Air temperature is not assessed; the land surface temperature map is the only temperature information."

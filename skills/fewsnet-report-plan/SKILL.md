@@ -1,0 +1,61 @@
+---
+name: fewsnet-report-plan
+description: "Plan a FEWS NET-style agroclimatic seasonal monitor for a region and issue date: work out which seasons are in progress and the periods to show (season to date, last pentad and month, last dekad), and write plan.json with every figure (what it shows, its source line) and every fact block, each with the exact skill calls that make it, plus the ENSO context step, the gaps to state and the notes for the writer. Regions: southern Africa, East Africa, West Africa. Use as the first step of making such a report."
+license: MIT
+compatibility: Requires Python 3.12 and uv. No network.
+allowed-tools: Bash(uv run ${CLAUDE_SKILL_DIR}/scripts/plan.py *)
+metadata:
+  catalog-group: agent-tooling
+---
+
+# fewsnet-report-plan
+
+Expands the region's bundled recipe for one issue date into a plan of skill calls. It runs nothing itself.
+
+## Usage
+
+```bash
+uv run ${CLAUDE_SKILL_DIR}/scripts/plan.py --region southern_africa [--date YYYY-MM-DD] [--data-through YYYY-MM-DD] [--analyst-notes notes.md] -o REPORT/plan.json
+uv run ${CLAUDE_SKILL_DIR}/scripts/plan.py --region southern_africa --list-regions
+```
+
+### Arguments
+- `--region` — the recipe: `southern_africa`, `east_africa`, `west_africa`.
+- `--date` — the issue date. Default: today.
+- `--data-through` — last day of observed data. Default: the end of the last complete pentad two days before the issue date.
+- `--analyst-notes` — a text or markdown file of field reports and official statements (the regional climate outlook, reservoir levels), one per paragraph. They go into `analyst_notes`, and the "no field reports" gap is dropped.
+- `--list-regions` — print the recipe names and exit.
+- `-o`, `--output` — the plan, `.json`.
+
+### Output
+`plan.json` with:
+- `report` (region, dates, countries, profile), `seasons.in_progress`, `analyst_notes`, `notes_for_writer`, `gaps`.
+- `figures`: number, file (`figures/figN.png`), `shows`, `source_line`, the fact blocks it carries, and a `note` for the writer where needed.
+- `run`: the skill calls in order, each `{for, skill, args}`, some with a `note`. Paths are relative to the plan's folder (`figures/`, `facts/`, `work/`).
+- `facts_parts` and `context`: the files `fewsnet-report-facts` reads.
+
+Recipes with named areas (East Africa: Karamoja, Liben, …) also write `zones.json` beside the plan, for `region-facts --groups`.
+
+### Notes
+- Run the `run` calls in order from the plan's folder. A call that fails because a product is not yet out (a monthly layer not yet on the data portal; a forecast not yet issued) is rerun for the period before; update that figure's `shows` line and the fact's `--describe` to match.
+- When observed data are under 40 days old the rainfall facts use the preliminary CHIRPS layers; older periods use final CHIRPS.
+- Figures follow the season: onset maps early in the season, WRSI once crops are in, the seasonal outlook while the next season is ahead.
+
+### Example
+```bash
+uv run ${CLAUDE_SKILL_DIR}/scripts/plan.py --region southern_africa --date 2027-03-04 -o djf_2027/plan.json
+```
+Plans the March 2027 issue: rainfall 1 Oct 2026-28 Feb 2027 and December-February, February rainfall, WRSI and NDVI to 28 February, January soil moisture (the data portal lags about six weeks), land surface temperature, the CHIRPS-GEFS, SubC and NMME forecasts, and ENSO.
+
+## Details
+
+### Recipes
+`data/regions/<region>.yaml` holds `countries`, `vars` (bbox, base URLs), `seasons` (`id`, `name`, `months`, `start_month`), `seasons_ended`, `figures` (each with `shows`, `source_line`, `note`, `steps` and `facts`, each fact with its own `steps`), `context`, `zones`, `notes_for_writer` and `gaps`. A figure, step, fact or note with `months` applies only when `data_through` falls in those months; with `season` only while that season runs; with `when: forecast_is_current` (or `not forecast_is_current`) only for an issue made within 3 days of its date.
+
+Template variables in `shows`, `note` and `args`:
+- Dates: `issue_date`, `issue_label`, `issue_month` (YYYY-MM), `data_through`.
+- Pentads: `pentad` (1-72), `pentad2` (two digits, CHC file names), `pentad_start`, `pentad_label`; the last 2 and 6 pentads `p2_start`, `p2_label`, `p6_start`, `p6_label`.
+- The last complete dekad and month: `dekad_start`, `dekad_end`, `dekad_label`, `month_start`, `month_end`, `month_label`, and the month before it `prev_month_start`, `prev_month_end`, `prev_month_label`.
+- `chirps_layer` (`chirps-prelim` or `chirps`) and `chirps_note`; `forecast_is_current`; `n` and `out` (the figure's number and file).
+- Per season in progress, `{<id>.start}`, `{<id>.label}`, `{<id>.pentads}`, `{<id>.pentads2}`, `{<id>.year}`; in a season's `name`, `{y1}` and `{y2}` (its start and end years).
+- Anything under `vars`. An unknown variable stops the plan with an error.

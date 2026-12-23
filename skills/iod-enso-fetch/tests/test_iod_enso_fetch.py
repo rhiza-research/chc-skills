@@ -443,3 +443,43 @@ def test_read_url_http_error(mod, monkeypatch):
     monkeypatch.setattr(mod.urllib.request, "urlopen", boom)
     with pytest.raises(DataError, match="HTTP 403"):
         mod._read_url("https://h/iod1.png", referer=mod.OBS_PAGE, accept="*/*")
+
+
+def _disc_html(issued, status, synopsis):
+    return (
+        f"<html><body><p>issued by CLIMATE PREDICTION CENTER/NCEP/NWS {issued}</p>"
+        f"<p>ENSO Alert System Status: {status}</p><p>Synopsis: {synopsis} El Niño strengthened further.</p>"
+        "</body></html>"
+    ).encode("latin-1")
+
+
+def test_cpc_archived_discussion_picks_issue_in_force(mod, monkeypatch):
+    pages = {
+        "enso_disc_oct2026": _disc_html(
+            "8 October 2026",
+            "El Niño Advisory",
+            "A strong El Niño is likely (greater than an 83% chance).",
+        ),
+        "enso_disc_sep2026": _disc_html(
+            "10 September 2026", "El Niño Advisory", "El Niño is strengthening."
+        ),
+    }
+    seen = []
+
+    def fake_read(url, **kw):
+        seen.append(url)
+        key = url.split("/")[-2]
+        if key not in pages:
+            raise mod.DataError("HTTP 404")
+        return pages[key], "text/html"
+
+    monkeypatch.setattr(mod, "_read_url", fake_read)
+    ds = mod._cpc_archived_discussion(mod.date(2026, 10, 26), "text/html")
+    assert ds.attrs["issued"] == "8 October 2026" and int(ds["enso_alert"]) == 2
+    assert ds.attrs["synopsis"] == "A strong El Niño is likely (greater than an 83% chance)."
+    ds = mod._cpc_archived_discussion(
+        mod.date(2026, 10, 5), "text/html"
+    )  # before the October issue
+    assert ds.attrs["issued"] == "10 September 2026"
+    with pytest.raises(mod.DataError, match="no CPC ENSO discussion"):
+        mod._cpc_archived_discussion(mod.date(2026, 8, 20), "text/html")

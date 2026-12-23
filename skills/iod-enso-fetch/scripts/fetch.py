@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import sys
 import time
 import urllib.error
@@ -107,6 +108,13 @@ INDICES: dict[str, tuple[str | None, str, str, str, str]] = {
     ),
 }
 MONTH = np.timedelta64(1, "M")
+
+# NOAA CPC official ENSO outlook (updated with the ENSO Diagnostic Discussion, 2nd Thursday of each month).
+CPC_ENSO = "https://www.cpc.ncep.noaa.gov/products/analysis_monitoring"
+CPC_DISCUSSION = f"{CPC_ENSO}/enso_advisory/ensodisc.shtml"
+CPC_PROBABILITIES = f"{CPC_ENSO}/enso/roni/probabilities/"
+CPC_RONI_OUTLOOK = f"{CPC_ENSO}/enso/roni/outlook/"
+CPC_OUTLOOK_INDEX = "cpc-enso-outlook"
 RONI_SEASONS = ("DJF", "JFM", "FMA", "MAM", "AMJ", "MJJ", "JJA", "JAS", "ASO", "SON", "OND", "NDJ")
 
 # ACCESS-S plume / JSON region token (prefix ``r`` added for operational Niño).
@@ -292,8 +300,11 @@ def _forecast_dataset(index: str, issue: date, payload: dict) -> xr.Dataset:
 @weather_skill.argument(
     "--index",
     required=True,
-    choices=list(INDICES),
+    choices=[*INDICES, CPC_OUTLOOK_INDEX],
     help=(
+        "cpc-enso-outlook: NOAA CPC's official ENSO outlook (alert status, synopsis, La Niña / "
+        "neutral / El Niño probabilities and RONI percentiles per 3-month season; figure: the RONI "
+        "outlook plume). "
         "Index: iod (weekly DMI), enso / relative-nino3.4 "
         "(operational Relative Niño3.4), nino3.4 (traditional), or soi "
         "(30-day SOI; observation only), or roni (NOAA CPC 3-month Relative "
@@ -346,6 +357,8 @@ def fetch(index, product, date, output, output_format, probe_latest, **kwargs):
             f"--probe-latest takes no value (got {probe_latest!r}); "
             "choose the series with --index and --product."
         )
+    if index == CPC_OUTLOOK_INDEX:
+        return _cpc_outlook(date, output, output_format)
     graph, text_url, *_ = INDICES[index]
 
     suffix = Path(output).suffix.lower() if output is not None else ""
@@ -460,6 +473,186 @@ def fetch(index, product, date, output, output_format, probe_latest, **kwargs):
         else:
             output.write_bytes(raw)
     return output
+
+
+def _html_text(raw: bytes) -> str:
+    import html as html_mod
+
+    text = raw.decode("utf-8", errors="replace")
+    if "\ufffd" in text:
+        text = raw.decode("latin-1")
+    text = re.sub(r"<script.*?</script>|<style.*?</style>", " ", text, flags=re.DOTALL)
+    return html_mod.unescape(re.sub(r"<[^>]+>", " ", text))
+
+
+def _season_rows(raw: bytes, table_id: str) -> tuple[str, list[tuple[str, list[float]]]]:
+    page = raw.decode("utf-8", errors="replace")
+    m = re.search(rf'<table id="{table_id}">(.*?)</table>', page, re.DOTALL)
+    if not m:
+        raise DataError(f"CPC page layout changed: no table {table_id!r}.")
+    caption = re.sub(
+        r"<[^>]+>|&[a-z]+;",
+        "",
+        re.search(r"<caption>(.*?)</caption>", m.group(1), re.DOTALL).group(1),
+    )
+    rows = []
+    for season, cells in re.findall(
+        r"<abbr>([A-Z]{3})\s.*?</abbr></th>((?:<td>[^<]*</td>)+)", m.group(1)
+    ):
+        rows.append((season, [float(v) for v in re.findall(r"<td>([^<]*)</td>", cells)]))
+    if not rows:
+        raise DataError(f"CPC table {table_id!r} has no season rows.")
+    return caption.strip(), rows
+
+
+_ALERT_CODES = {
+    "La Niña Advisory": -2,
+    "La Niña Watch": -1,
+    "Not Active": 0,
+    "Final La Niña Advisory": -3,
+    "El Niño Watch": 1,
+    "El Niño Advisory": 2,
+    "Final El Niño Advisory": 3,
+}
+
+
+def _parse_discussion(disc: str, url: str):
+    issued = re.search(r"issued by CLIMATE PREDICTION CENTER/NCEP/NWS (\d{1,2} \w+ \d{4})", disc)
+    status = re.search(r"ENSO Alert System Status:\s*(.+?)\s+Synopsis:", disc)
+    synopsis = re.search(r"Synopsis:\W*(.+?\.)(?=\s+[A-Z\[]|\s*$)", disc)
+    if not (issued and status and synopsis):
+        raise DataError(f"could not read issue date, alert status and synopsis from {url}.")
+    return issued.group(1), status.group(1).strip(), synopsis.group(1).strip()
+
+
+def _cpc_archived_discussion(when, accept):
+    """The ENSO Diagnostic Discussion in force on `when` (the latest issued on or before it), from CPC's archive.
+
+    CPC archives the discussion text monthly (enso_disc_<mon><year>); the probability and RONI tables are not
+    archived, so the Zarr holds the alert status as a coded scalar plus the issue date and synopsis."""
+    day = when if isinstance(when, date) else datetime.fromisoformat(str(when)).date()
+    tried = []
+    for back in (0, 1):
+        y, m = (day.year, day.month - back) if day.month - back >= 1 else (day.year - 1, 12)
+        url = f"{CPC_ENSO}/enso_disc_{date(y, m, 1).strftime('%b').lower()}{y}/ensodisc.shtml"
+        tried.append(url)
+        try:
+            raw, _ = _read_url(url, referer=url, accept=accept)
+        except DataError:
+            continue
+        issued, status, synopsis = _parse_discussion(re.sub(r"\s+", " ", _html_text(raw)), url)
+        if datetime.strptime(issued, "%d %B %Y").replace(tzinfo=UTC).date() <= day:
+            break
+    else:
+        raise DataError(f"no CPC ENSO discussion issued on or before {day} in {', '.join(tried)}.")
+    code = _ALERT_CODES.get(status)
+    if code is None:
+        raise DataError(f"unknown CPC alert status {status!r} in {url}.")
+    ds = xr.Dataset(
+        {
+            "enso_alert": (
+                (),
+                np.int8(code),
+                {
+                    "long_name": "NOAA CPC ENSO alert system status",
+                    "flag_values": np.array(sorted(_ALERT_CODES.values()), dtype="int8"),
+                    "flag_meanings": " ".join(
+                        k.replace(" ", "_")
+                        for k, _ in sorted(_ALERT_CODES.items(), key=lambda kv: kv[1])
+                    ),
+                },
+            )
+        }
+    )
+    ds.attrs.update(
+        weather_skills_source="noaa-cpc",
+        title="NOAA CPC ENSO Diagnostic Discussion (archived)",
+        issued=issued,
+        alert_status=status,
+        synopsis=synopsis,
+        source_url=url,
+        note="CPC does not archive the probability and RONI outlook tables; only the discussion text.",
+    )
+    print(f"CPC {issued}: {status}; {synopsis}", file=sys.stderr)
+    return ds
+
+
+def _cpc_outlook(when, output, output_format):
+    """NOAA CPC official ENSO outlook as a Zarr (season dim), or its RONI outlook figure."""
+    suffix = Path(output).suffix.lower() if output is not None else ""
+    kind = output_format or ("data" if suffix == ".zarr" else "figure")
+    accept = "text/html,*/*"
+    if when is not None:
+        if kind == "figure":
+            raise UsageError(
+                "--index cpc-enso-outlook --date reads the archived discussion as data; pass -o OUT.zarr."
+            )
+        return _cpc_archived_discussion(when, accept)
+    if kind == "figure":
+        page, _ = _read_url(CPC_RONI_OUTLOOK, referer=CPC_RONI_OUTLOOK, accept=accept)
+        m = re.search(
+            r'src="([^"]*enso-roni-outlook-current\.png)"', page.decode("utf-8", "replace")
+        )
+        if not m:
+            raise DataError("CPC RONI outlook page has no enso-roni-outlook-current.png.")
+        url = "https://www.cpc.ncep.noaa.gov" + m.group(1)
+        raw, ctype = _read_url(url, referer=CPC_RONI_OUTLOOK, accept="image/png,*/*")
+        if raw[:8] != _PNG_SIGNATURE:
+            raise DataError(f"{url} is not a PNG ({ctype}).")
+        out = Path(output)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(raw)
+        print(f"Fetched {url}", file=sys.stderr)
+        return out
+
+    disc_raw, _ = _read_url(CPC_DISCUSSION, referer=CPC_DISCUSSION, accept=accept)
+    issued, status, synopsis = _parse_discussion(
+        re.sub(r"\s+", " ", _html_text(disc_raw)), CPC_DISCUSSION
+    )
+    prob_cap, probs = _season_rows(
+        _read_url(CPC_PROBABILITIES, referer=CPC_PROBABILITIES, accept=accept)[0],
+        "probabilities-table",
+    )
+    roni_cap, roni = _season_rows(
+        _read_url(CPC_RONI_OUTLOOK, referer=CPC_RONI_OUTLOOK, accept=accept)[0], "outlook-table"
+    )
+    seasons = [s for s, _ in probs]
+    if seasons != [s for s, _ in roni]:
+        raise DataError("CPC probability and RONI outlook tables list different seasons.")
+    pa = np.array([v for _, v in probs], dtype="float32")
+    ra = np.array([v for _, v in roni], dtype="float32")
+    pct = np.array([5, 15, 25, 50, 75, 85, 95], dtype="int16")
+    if pa.shape[1] != 3 or ra.shape[1] != pct.size:
+        raise DataError("unexpected CPC table widths (expected 3 categories, 7 percentiles).")
+    ds = xr.Dataset(
+        {
+            "prob_la_nina": ("season", pa[:, 0], {"units": "%", "long_name": "chance of La Niña"}),
+            "prob_neutral": (
+                "season",
+                pa[:, 1],
+                {"units": "%", "long_name": "chance of ENSO-neutral"},
+            ),
+            "prob_el_nino": ("season", pa[:, 2], {"units": "%", "long_name": "chance of El Niño"}),
+            "roni_outlook": (
+                ("season", "percentile"),
+                ra,
+                {"units": "degree_Celsius", "long_name": "official RONI outlook percentiles"},
+            ),
+        },
+        coords={"season": seasons, "percentile": pct},
+    )
+    ds.attrs.update(
+        weather_skills_source="noaa-cpc",
+        title="NOAA CPC official ENSO outlook",
+        issued=issued,
+        alert_status=status,
+        synopsis=synopsis,
+        probabilities_caption=prob_cap,
+        roni_outlook_caption=roni_cap,
+        source_url=f"{CPC_DISCUSSION} {CPC_PROBABILITIES} {CPC_RONI_OUTLOOK}",
+    )
+    print(f"CPC {issued}: {ds.attrs['alert_status']}; {ds.attrs['synopsis']}", file=sys.stderr)
+    return ds
 
 
 if __name__ == "__main__":

@@ -44,6 +44,15 @@ quantiles, percent of normal). Built on
 | [`accumulate`](skills/accumulate/) | Total a variable over any window of `step` or `time`: one window (forecast days 5–18), back-to-back or rolling windows of any length, or a running total. Rates become amounts |
 | [`quantile`](skills/quantile/) | Quantiles (percentiles, terciles, deciles, any probability) over one or more dims, e.g. ensemble percentiles or climate tercile edges |
 | [`percent-of-normal`](skills/percent-of-normal/) | A field as a percent of its normal (forecast or observed rainfall / climatological mean × 100), with unit and window checks and an optional dry-cell mask |
+| [`chc-figure-fetch`](skills/chc-figure-fetch/) | Download a CHC-published figure as its PNG: Early Estimates seasonal and recent-rainfall maps (latest or a past pentad), CHIRPS-GEFS, WRSI outlooks, CHC NMME, SubC and bias-corrected SubC outlooks, and the heat monitor |
+| [`chc-style-map`](skills/chc-style-map/) | Draw one field of a Zarr as a PNG map in the CHC look (CHC rainfall, anomaly and percent-of-average classes, soil-moisture classes, a temperature-anomaly scale), for periods CHC no longer publishes a map of |
+| [`cpc-nmme-figure-fetch`](skills/cpc-nmme-figure-fetch/) | Download a NOAA CPC international NMME map (multi-model or one model; precipitation or 2 m temperature anomaly, standardized anomaly or tercile probabilities; a month or a season) by region and initial-condition month |
+| [`region-facts`](skills/region-facts/) | Summarize one gridded field (Zarr variable or GeoTIFF, local or https) per country, admin-1 unit and named zone as text-ready JSON: means, percentiles, area shares in classes, data coverage, the lowest and highest units |
+| [`figure-panels`](skills/figure-panels/) | Lay several figure PNGs out in one labelled grid, with (a), (b), … letters, a title and a source caption |
+| [`fewsnet-report-brief`](skills/fewsnet-report-brief/) | Print the writer's instructions for a FEWS NET-style seasonal monitor: workflow, task rules, style guide, template, sections, QA and a region profile |
+| [`fewsnet-report-plan`](skills/fewsnet-report-plan/) | Plan a seasonal monitor for southern, East or West Africa and an issue date: `plan.json` with every figure and fact block and the exact skill calls that make them |
+| [`fewsnet-report-facts`](skills/fewsnet-report-facts/) | Assemble a plan's region-facts blocks and the ENSO / IOD statements into `facts.json`, the only source of numbers for the report |
+| [`fewsnet-report-check`](skills/fewsnet-report-check/) | Check a draft report against its facts pack: numbers not in the pack, figure order and citations, field claims without analyst notes, and the region's report shape |
 
 ## Quick start
 

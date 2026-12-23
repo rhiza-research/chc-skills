@@ -1,0 +1,214 @@
+# West Africa seasonal monitor recipe (see southern_africa.yaml for the template rules).
+# Issues run May-October; short and figure-led. Countries in report order: Sahel west to east, then the Gulf of Guinea.
+region: West Africa
+profile: west_africa
+countries: {MRT: Mauritania, SEN: Senegal, GMB: The Gambia, MLI: Mali, BFA: Burkina Faso, NER: Niger, TCD: Chad,
+            GNB: Guinea-Bissau, GIN: Guinea, SLE: Sierra Leone, LBR: Liberia, CIV: Côte d'Ivoire, GHA: Ghana,
+            TGO: Togo, BEN: Benin, NGA: Nigeria, CMR: Cameroon, CAF: Central African Republic}
+data_lag_days: 2
+vars:
+  bbox: 25/-18/3/25
+  iso: MRT,SEN,GMB,MLI,BFA,NER,TCD,GNB,GIN,SLE,LBR,CIV,GHA,TGO,BEN,NGA,CMR,CAF
+  ee: https://data.chc.ucsb.edu/products/Early_Estimates/v3/Seasonal_Rainfall/observed/africa_west
+
+seasons:
+  - id: main
+    name: "May-October {y1} main season (unimodal Sahel and Sudanian zones; the Gulf of Guinea's first season ends in July)"
+    months: [5, 6, 7, 8, 9, 10]
+    start_month: 5
+  - id: gulf2
+    name: "September-November {y1} second season in the bimodal Gulf of Guinea countries"
+    months: [9, 10, 11]
+    start_month: 9
+seasons_ended:
+  - text: "The main season has ended across the Sahel; December-April is the dry (Harmattan) season."
+    months: [12, 1, 2, 3, 4]
+
+figures:
+  - id: itf
+    when: forecast_is_current
+    shows: "Intertropical Front (ITF) position for the latest dekad against its mean position (NOAA CPC)"
+    source_line: "NOAA Climate Prediction Center"
+    months: [5, 6, 7, 8, 9, 10]
+    note: >-
+      CPC publishes only the latest dekad, so this figure exists only for an issue made now. Read the dekad and the
+      western and eastern sector latitudes from the map title and legend; they are not in the facts pack.
+    steps:
+      - skill: africa-itf
+        args: --location africa -o {out}
+
+  - id: season_rain
+    season: main
+    shows: "CHIRPS rainfall {main.label} as percent of the 1991-2020 average (CHC Early Estimates; the last pentads preliminary)"
+    source_line: "UCSB Climate Hazards Center"
+    steps:
+      - skill: chc-figure-fetch
+        args: --product early-estimate --region africa_west --season may_to_oct --stat POA --date {data_through} -o {out}
+    facts:
+      - id: season_poa
+        steps:
+          - skill: region-facts
+            args: >-
+              --tif {ee}/may_to_oct/tifs/archive/POA_{main.pentads2}PentAccum_{main.year}_p{pentad2}.tif --countries {iso}
+              --name season_poa --units "% of 1991-2020 average"
+              --describe "CHIRPS rainfall {main.label} as percent of the 1991-2020 average (CHC Early Estimates)"
+              --classes "<50,<75,<90,>110,>125" -o facts/season_poa.json
+      - id: season_anom_mm
+        steps:
+          - skill: region-facts
+            args: >-
+              --tif {ee}/may_to_oct/tifs/archive/Anomaly_{main.pentads2}PentAccum_{main.year}_p{pentad2}.tif --countries {iso}
+              --name season_anom_mm --units mm
+              --describe "CHIRPS rainfall {main.label} minus the 1991-2020 average, mm (CHC Early Estimates)"
+              --classes "<-100,<-50,<-25,>25,>50,>100" -o facts/season_anom_mm.json
+
+  - id: gulf_second_season
+    season: gulf2
+    shows: "CHIRPS rainfall {gulf2.label} as percent of the 1991-2020 average, bimodal second season (CHC Early Estimates)"
+    source_line: "UCSB Climate Hazards Center"
+    note: "Describe only the Gulf of Guinea countries (Côte d'Ivoire, Ghana, Togo, Benin, southern Nigeria, Cameroon) from this map."
+    steps:
+      - skill: chc-figure-fetch
+        args: --product early-estimate --region africa_west --season sep_to_nov --stat POA --date {data_through} -o {out}
+    facts:
+      - id: gulf2_poa
+        steps:
+          - skill: region-facts
+            args: >-
+              --tif {ee}/sep_to_nov/tifs/archive/POA_{gulf2.pentads2}PentAccum_{gulf2.year}_p{pentad2}.tif --countries CIV,GHA,TGO,BEN,NGA,CMR
+              --name gulf2_poa --units "% of 1991-2020 average"
+              --describe "CHIRPS rainfall {gulf2.label} as percent of the 1991-2020 average, Gulf of Guinea second season (CHC Early Estimates)"
+              --classes "<50,<75,<90,>110,>125" -o facts/gulf2_poa.json
+
+  - id: recent_rain
+    months: [5, 6, 7, 8, 9, 10, 11]
+    shows: "CHIRPS rainfall anomaly (mm) for (a) {pentad_label} and (b) {p6_label}, against the 1991-2020 average (CHC Early Estimates)"
+    source_line: "UCSB Climate Hazards Center"
+    steps:
+      - skill: chc-figure-fetch
+        args: --product early-estimate-recent --region africa_west --window 1 --stat Anomaly --date {data_through} -o work/recent_1p.png
+      - skill: chc-figure-fetch
+        args: --product early-estimate-recent --region africa_west --window 6 --stat Anomaly --date {data_through} -o work/recent_6p.png
+      - skill: figure-panels
+        args: >-
+          -i "work/recent_1p.png={pentad_label}" -i "work/recent_6p.png={p6_label}" --letters
+          --caption "Source: UCSB Climate Hazards Center, CHIRPS Early Estimates" -o {out}
+    facts:
+      - id: recent_anom_mm
+        steps:
+          - skill: fews-net-fetch
+            args: --usgs-layer {chirps_layer}_global_pentad_anom --start-time {p6_start} --end-time {data_through} --bbox {bbox} -o work/pentad_anom.zarr
+          - skill: summarize-dim
+            args: -i work/pentad_anom.zarr --dim time --method sum -o work/recent_anom.zarr
+          - skill: region-facts
+            args: >-
+              --zarr work/recent_anom.zarr --var precip_anomaly --countries {iso} --name recent_anom_mm --units mm
+              --describe "CHIRPS rainfall {p6_label} minus the average of those pentads, mm ({chirps_note}, sum of pentad anomalies)"
+              --classes "<-50,<-25,>25,>50" -o facts/recent_anom_mm.json
+
+  - id: wrsi
+    months: [7, 8, 9, 10, 11]
+    shows: "Extended WRSI for millet (May-November) as percent of the median, as of {dekad_label} (USGS GeoWRSI)"
+    source_line: "USGS EROS"
+    note: "WRSI classes as FEWS NET West Africa reports them: <50, 51-70, 71-90 % of the median."
+    steps:
+      - skill: fews-net-fetch
+        args: --usgs-graphic wrsi --geo west --opt run=west --opt layer=wrsi_anomaly --end-time {dekad_end} -o {out}
+    facts:
+      - id: wrsi_anomaly
+        steps:
+          - skill: fews-net-fetch
+            args: --region west --wrsi-season wa -v wrsi_anomaly --start-time {dekad_start} --end-time {dekad_end} -o work/wrsi.zarr
+          - skill: region-facts
+            args: >-
+              --zarr work/wrsi.zarr --var wrsi_anomaly --countries {iso} --name wrsi_anomaly --units "% of median"
+              --describe "Extended WRSI for millet as percent of the median, as of {dekad_label} (USGS GeoWRSI, CHIRPS + ETos); only cells where the season started"
+              --classes "<50,<70,<90,>110,>130" -o facts/wrsi_anomaly.json
+
+  - id: ndvi
+    months: [7, 8, 9, 10, 11]
+    shows: "eVIIRS NDVI anomaly for the 10 days ending {data_through} (pentad {pentad}), against the 2012-2021 mean"
+    source_line: "USGS EROS"
+    note: "Use it for Sahel pasture greenness; pastoral conditions on the ground (water points, lean season) need analyst notes."
+    steps:
+      - skill: fews-net-fetch
+        args: --usgs-graphic ndvi-pentadal --geo west --opt stat=anomaly --end-time {data_through} -o {out}
+    facts:
+      - id: ndvi_anomaly
+        steps:
+          - skill: fews-net-fetch
+            args: --usgs-layer eviirsndvi_africa_pentad_anom --start-time {pentad_start} --end-time {data_through} --bbox {bbox} --coarsen 14 -o work/ndvi_anom.zarr
+          - skill: region-facts
+            args: >-
+              --zarr work/ndvi_anom.zarr --var eviirsndvi_anom --countries {iso} --name ndvi_anomaly --units "NDVI units"
+              --describe "eVIIRS NDVI anomaly for the 10 days ending {data_through}, NDVI minus the 2012-2021 mean (USGS eVIIRS); -0.05..0.05 is near normal"
+              --classes "<-0.1,<-0.05,>0.05,>0.1" --decimals 2 -o facts/ndvi_anomaly.json
+
+  - id: short_forecast
+    months: [4, 5, 6, 7, 8, 9, 10, 11]
+    shows: "CHIRPS-GEFS 15-day rainfall forecast from {issue_label}: (a) total (mm), (b) anomaly (mm) against the CHIRPS average"
+    source_line: "UCSB Climate Hazards Center"
+    steps:
+      - skill: chirps-gefs-fetch
+        args: --date {issue_date} --product 15day -v precip -v precip_anomaly --bbox {bbox} -o work/cg15.zarr
+        note: "If {issue_date} has no forecast yet, use the latest issue before it (chirps-gefs-fetch --probe-latest 15day) and change the figure line to match."
+      - skill: convert-to-totals
+        args: -i work/cg15.zarr -o work/cg15_tot.zarr
+        note: "CHIRPS-GEFS is stored as a 15-day mean rate (mm/day); this makes the 15-day totals in mm that the map and facts show."
+      - skill: chc-style-map
+        args: -i work/cg15_tot.zarr --var precip --palette chc_ppt_total --title "CHIRPS-GEFS 15-Day Total Rainfall (mm)" --period "15 days from {issue_label}" -o work/cg_total.png
+      - skill: chc-style-map
+        args: -i work/cg15_tot.zarr --var precip_anomaly --palette chc_precip_anom_month --title "CHIRPS-GEFS 15-Day Rainfall Anomaly (mm)" --period "15 days from {issue_label}" -o work/cg_anom.png
+      - skill: figure-panels
+        args: >-
+          -i "work/cg_total.png=Total" -i "work/cg_anom.png=Anomaly" --letters
+          --caption "Source: UCSB Climate Hazards Center, CHIRPS-GEFS" -o {out}
+    facts:
+      - id: gefs15_total
+        steps:
+          - skill: region-facts
+            args: >-
+              --zarr work/cg15_tot.zarr --var precip --countries {iso} --name gefs15_total --units mm
+              --describe "CHIRPS-GEFS 15-day rainfall forecast total from {issue_label}, mm"
+              --classes "<10,<25,>50,>100" -o facts/gefs15_total.json
+      - id: gefs15_anom
+        steps:
+          - skill: region-facts
+            args: >-
+              --zarr work/cg15_tot.zarr --var precip_anomaly --countries {iso} --name gefs15_anom --units mm
+              --describe "CHIRPS-GEFS 15-day rainfall forecast anomaly from {issue_label}, mm against the CHIRPS average"
+              --classes "<-25,<-10,>10,>25,>50" -o facts/gefs15_anom.json
+
+  - id: monthly_outlook
+    months: [4, 5, 6, 7, 8, 9]
+    shows: "NMME ensemble-mean precipitation anomaly (mm/day) for next month, {issue_month} initial conditions"
+    source_line: "NOAA Climate Prediction Center"
+    note: "Figure only: describe where it leans wet or dry, no numbers. Name the month from the map title."
+    steps:
+      - skill: cpc-nmme-figure-fetch
+        args: --region africa --var prec --kind anom --ic {issue_month} --lead 1 -o {out}
+
+context:
+  enso:
+    file: work/enso.zarr
+    steps:
+      - skill: iod-enso-fetch
+        when: forecast_is_current
+        args: --index cpc-enso-outlook -o work/enso.zarr
+        note: "The current discussion, with the outlook probabilities."
+      - skill: iod-enso-fetch
+        when: not forecast_is_current
+        args: --index cpc-enso-outlook --date {issue_date} -o work/enso.zarr
+        note: "The discussion in force on {issue_date}; archived issues have no probability tables."
+
+notes_for_writer:
+  - "Percent of average in the northern Sahel and Sahara fringe (northern Mauritania, Mali, Niger, Chad) is unreliable: small totals give extreme percentages. Prefer mm anomalies there."
+  - "Name dry spells only if the analyst notes give them; the pack has no consecutive-dry-day count."
+  - text: "Late in the season, say whether the rain still to come can make up deficits where season_anom_mm is below average, and whether the ITF retreat looks early or late."
+    months: [9, 10]
+
+gaps:
+  - "No consecutive-dry-day (CDD) analysis: FEWS NET West Africa's combined deficit and dry-spell map is not produced."
+  - "No ITF latitudes in the facts pack: read them from the ITF figure if it is present; for a past issue there is no ITF figure."
+  - "No PRESASS / regional outlook forum statement unless analyst_notes holds it."
+  - "No field reports (analyst_notes is empty): crop stages, planting, pasture, livestock and markets are not known."
