@@ -25,6 +25,7 @@ import urllib.request
 import warnings
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import NamedTuple
 
 from weather_skills_core import DataError, UsageError, weather_skill
@@ -294,6 +295,470 @@ def coarsen_block(values, lats, lons, factor: int):
     )
 
 
+# --- published graphics (USGS map PNGs) ---------------------------------------------------
+
+
+def pentad_of(day: dt.date) -> int:
+    """CHIRPS pentad of the year, 1-72 (days 1-5, 6-10, 11-15, 16-20, 21-25, 26-end)."""
+    return (day.month - 1) * 6 + min((day.day - 1) // 5, 5) + 1
+
+
+def _graphics_folder(product, region, season, var, pentadal: bool) -> str:
+    if product == "wrsi":
+        return _folder(product, region, season).replace(
+            "/downloads/dekadal", f"/{LAYERS[var].code}/graphics/"
+        )
+    if pentadal:
+        return f"{BASE}/{region}/pentadal/eviirs/ndvi/{LAYERS[var].code}/graphics/"
+    return f"{BASE}/{region}/dekadal/evmodis/ndvi/{LAYERS[var].code}/graphics/"
+
+
+# eVIIRS 5-day-step products name the mean anomaly "stmean" (2012-2021) instead of "ltmean".
+PENTADAL_SUFFIX = {"": "", "ltmean": "stmean", "pct": "pct", "dif": "dif"}
+
+
+def _graphic_pattern(
+    product, region, season, var, day: dt.date | None, pentadal: bool
+) -> re.Pattern:
+    if product == "wrsi":
+        stamp = rf"{day.year}{dekad_index(day):02d}" if day else r"(\d{4})(\d{2})"
+        return re.compile(rf"[a-z]{{2}}{season}{stamp}{LAYERS[var].code}\.png")
+    rc = NDVI_REGION_CODE[region]
+    if pentadal:
+        suffix = PENTADAL_SUFFIX[LAYERS[var].suffix]
+        stamp = rf"{day:%y}{pentad_of(day):02d}" if day else r"(\d{2})(\d{2})"
+        return re.compile(rf"{rc}{stamp}{suffix}\.png")
+    stamp = rf"{day.year}{dekad_index(day):02d}" if day else r"(\d{4})(\d{2})"
+    return re.compile(rf"{rc}{stamp}{LAYERS[var].suffix}\.png")
+
+
+def _list_names(url: str) -> list[str]:
+    listing = _get(url, missing_ok=True)
+    if listing is None:
+        raise DataError(f"no graphics folder at {url}")
+    return re.findall(r'href="([^"/?]+\.png)"', listing.decode("utf-8", "replace"))
+
+
+def fetch_graphic(product, region, season, var, day, pentadal, output):
+    """Write the USGS-published map PNG for one layer and dekad (or eVIIRS 10-day period)."""
+    from pathlib import Path
+
+    folder = _graphics_folder(product, region, season, var, pentadal)
+    pattern = _graphic_pattern(product, region, season, var, day, pentadal)
+    names = sorted(n for n in _list_names(folder) if pattern.fullmatch(n))
+    if not names:
+        raise DataError(f"no {var} graphic matching {pattern.pattern} in {folder}")
+    if day is None:
+        # newest by its date stamp (file names sort by year and dekad / period)
+        names.sort(key=lambda n: pattern.fullmatch(n).groups())
+    url = folder + names[-1]
+    blob = _get(url)
+    if blob[:8] != b"\x89PNG\r\n\x1a\n":
+        raise DataError(f"{url} is not a PNG")
+    out = Path(output)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(blob)
+    print(f"source: {url}", file=sys.stderr)
+    if pentadal:
+        m = re.search(r"(\d{2})(\d{2})[a-z]*\.png$", names[-1])
+        year, per = 2000 + int(m.group(1)), int(m.group(2))
+        end_month, k = (per - 1) // 6 + 1, (per - 1) % 6
+        print(
+            f"period {per}: the 10 days ending with pentad {per} ({year}-{end_month:02d}, pentad {k + 1} of the month)",
+            file=sys.stderr,
+        )
+    else:
+        m = re.search(r"(\d{4})(\d{2})[a-z]*\.png$", names[-1])
+        y, k = int(m.group(1)), int(m.group(2))
+        print(
+            f"dekad {k} of {y}: {dekad_start(y, k)} to {dekad_end(y, k) - dt.timedelta(days=1)}",
+            file=sys.stderr,
+        )
+    return out
+
+
+# --- USGS FEWS NET Data Portal COG layers ---------------------------------------------------
+
+COG_BASE = "https://dmsdata.cr.usgs.gov/cogs/fews"
+
+
+def cog_granules(layer: str) -> list[tuple[str, dt.date, dt.date]]:
+    """(file name, first day, last day) of every granule in a COG layer folder."""
+    listing = _get(f"{COG_BASE}/{layer}/", missing_ok=True)
+    if listing is None:
+        raise UsageError(
+            f"no USGS COG layer {layer!r}; layer names are in "
+            "https://edcintl.cr.usgs.gov/geoengine5/rest/version/5.0/config (e.g. "
+            "soilmoisture-0-100cm_global_month_pctm, eviirs-ndvi_africa_pentad_anom)."
+        )
+    out = []
+    for name, a, b in re.findall(
+        r'href="([a-z]+_(\d{8})_(\d{8})\.tiff?)"', listing.decode("utf-8", "replace")
+    ):
+        out.append(
+            (
+                name,
+                dt.datetime.strptime(a, "%Y%m%d").replace(tzinfo=dt.UTC).date(),
+                dt.datetime.strptime(b, "%Y%m%d").replace(tzinfo=dt.UTC).date(),
+            )
+        )
+    return sorted(set(out), key=lambda g: g[1])
+
+
+# --- any published USGS map family, from the bundled catalog ----------------------------------
+
+CATALOG = Path(__file__).resolve().parent.parent / "data" / "usgs_graphics.json"
+MONTH_ABBR = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+
+
+def load_catalog() -> dict:
+    import json
+
+    return json.loads(CATALOG.read_text(encoding="utf-8"))
+
+
+def _month_end(year: int, month: int) -> dt.date:
+    return dt.date(year + (month == 12), month % 12 + 1, 1) - dt.timedelta(days=1)
+
+
+def _two_digit_year(yy: str) -> int:
+    """USGS names write 1999 as 99 and 2026 as 26: a year past next year is in the 1900s."""
+    year = 2000 + int(yy)
+    return year if year <= dt.datetime.now(dt.UTC).year + 1 else year - 100
+
+
+def graphic_period(m: re.Match) -> tuple[dt.date, dt.date]:
+    """(first day, last day) a catalog file name stands for, from the period groups its regex captured."""
+    g = {k: v for k, v in m.groupdict().items() if v is not None}
+    if "ym" in g:
+        ym = g["ym"]
+        year, month = (
+            (_two_digit_year(ym[:2]), int(ym[2:])) if len(ym) == 4 else (int(ym[:4]), int(ym[4:]))
+        )
+        return dt.date(year, month, 1), _month_end(year, month)
+    year = int(g["yyyy"]) if "yyyy" in g else _two_digit_year(g["yy"])
+    if "yyyy2" in g and "smm" in g and "mm" in g and int(g["mm"]) < int(g["smm"]):
+        year = int(g["yyyy2"])  # a season across New Year: the end month is in the second year
+    if "pentad" in g:
+        p = int(g["pentad"])
+        month, k = (p - 1) // 6 + 1, (p - 1) % 6
+        first = dt.date(year, month, 5 * k + 1)
+        return first, (_month_end(year, month) if k == 5 else first + dt.timedelta(days=4))
+    if "dekad" in g:
+        k = int(g["dekad"])
+        return dekad_start(year, k), dekad_end(year, k) - dt.timedelta(days=1)
+    if "mon" in g:
+        month = MONTH_ABBR.index(g["mon"]) + 1
+        day = dt.date(year, month, int(g["dd"]))
+        return day, day
+    month = int(g["mm"]) if "mm" in g else None
+    if "dk" in g:
+        first = dt.date(year, month, 1 + 10 * (int(g["dk"]) - 1))
+        return first, (_month_end(year, month) if g["dk"] == "3" else first + dt.timedelta(days=9))
+    if "dd" in g:
+        day = dt.date(year, month, int(g["dd"]))
+        return day, day
+    if "doy" in g:
+        day = dt.date(year, 1, 1) + dt.timedelta(days=int(g["doy"]) - 1)
+        return day, day
+    if month:
+        return dt.date(year, month, 1), _month_end(year, month)
+    raise DataError(f"cannot read a period from {m.string}")
+
+
+def _resolve_geo(catalog: dict, geo: str) -> str:
+    geo = geo.strip("/").lower()
+    return catalog["geo_aliases"].get(geo, geo)
+
+
+def list_graphics_fn(family: str | None, geo: str | None) -> None:
+    cat = load_catalog()
+    fams = cat["families"]
+    if not family:
+        for key, fam in fams.items():
+            print(f"{key}\t{fam['title']}\t[{', '.join(fam['options']) or 'no options'}]")
+        print(
+            f"geographies (--geo): {', '.join(cat['geo_aliases'])} or any path under {cat['base']}",
+            file=sys.stderr,
+        )
+        return
+    if family not in fams:
+        raise UsageError(f"unknown --usgs-graphic {family!r}; one of {', '.join(fams)}.")
+    fam = fams[family]
+    print(f"# {family}: {fam['title']}")
+    if fam.get("note"):
+        print(f"# {fam['note']}")
+    want = _resolve_geo(cat, geo) if geo else None
+    for g, opts in fam["geos"].items():
+        if want and g != want:
+            continue
+        print(g + "\t" + "  ".join(f"{n}={','.join(v)}" for n, v in opts.items()))
+
+
+def fetch_usgs_graphic(family: str, geo: str | None, opts: list[str] | None, day, output) -> Path:
+    cat = load_catalog()
+    fams = cat["families"]
+    if family not in fams:
+        raise UsageError(
+            f"unknown --usgs-graphic {family!r}; one of {', '.join(fams)} (--list-graphics)."
+        )
+    fam = fams[family]
+    if not geo:
+        if len(fam["geos"]) == 1:
+            geo = next(iter(fam["geos"]))
+        else:
+            raise UsageError(f"--usgs-graphic {family} needs --geo: {', '.join(fam['geos'])}.")
+    geo = _resolve_geo(cat, geo)
+    known = fam["geos"].get(geo, {})
+    if geo not in fam["geos"]:
+        print(
+            f"WARNING: the catalog lists no active {family} maps for {geo}; trying anyway.",
+            file=sys.stderr,
+        )
+    given = {}
+    for o in opts or []:
+        if "=" not in o:
+            raise UsageError(f"--opt takes NAME=VALUE, got {o!r}.")
+        k, v = o.split("=", 1)
+        if k not in fam["options"]:
+            raise UsageError(
+                f"{family} has no option {k!r}; its options: {', '.join(fam['options']) or 'none'}."
+            )
+        given[k] = v
+    values = {}
+    for name, choices in fam["options"].items():
+        v = given.get(name)
+        here = known.get(name)
+        if v is None:
+            if here and len(here) == 1:
+                v = here[0]
+            else:
+                raise UsageError(
+                    f"{family} needs --opt {name}=VALUE"
+                    + (
+                        f": {', '.join(here)} for {geo}."
+                        if here
+                        else f" ({', '.join(choices or [])})."
+                    )
+                )
+        if choices and v not in choices:
+            raise UsageError(f"--opt {name} is one of {', '.join(choices)}.")
+        values[name] = fam["fragments"][name][v] if name in fam["fragments"] else v
+    file_rx = re.compile(fam["file"])
+    exclude = re.compile(fam["exclude"]) if fam.get("exclude") else None
+    tried = []
+    for template in fam["path"]:
+        rel = template.format(**values).replace("//", "/")
+        folder = f"{cat['base']}{geo}/{rel}"
+        listing = _get(folder, missing_ok=True)
+        tried.append(folder)
+        if listing is None:
+            continue
+        names = set(re.findall(r'href="([^"?/]+\.png)"', listing.decode("utf-8", "replace")))
+        dated = []
+        for n in names:
+            m = file_rx.fullmatch(n)
+            if m and not (exclude and exclude.search(n)):
+                first, last = graphic_period(m)
+                dated.append((last, first, n))
+        if not dated:
+            raise DataError(f"no file in {folder} matches the {family} pattern {fam['file']}.")
+        if day is not None:
+            dated = [d for d in dated if d[0] <= day]
+            if not dated:
+                raise DataError(f"no {family} map in {folder} ends on or before {day}.")
+        last, first, name = max(dated)
+        body = _get(folder + name)
+        if body[:8] != b"\x89PNG\r\n\x1a\n":
+            raise DataError(f"{folder}{name} is not a PNG.")
+        output = Path(output)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(body)
+        print(f"source: {folder}{name}", file=sys.stderr)
+        span = f"{first}" if first == last else f"{first} to {last}"
+        print(
+            f"period: {span}"
+            + (f" ({fam['note']})" if fam.get("note") and family.startswith("ndvi-pent") else ""),
+            file=sys.stderr,
+        )
+        return output
+    raise DataError(
+        f"no {family} folder for {geo} with {values}: tried {', '.join(tried)}. "
+        f"See --list-graphics --usgs-graphic {family}."
+    )
+
+
+PORTAL_CONFIG = "https://edcintl.cr.usgs.gov/geoengine5/rest/version/5.0/config"
+
+
+def portal_layer_info(layer: str) -> dict | None:
+    """The USGS Data Portal's description of a layer (title, units, period), or None."""
+    import json
+
+    raw = _get(PORTAL_CONFIG, missing_ok=True)
+    if raw is None:
+        return None
+
+    def find(o):
+        if isinstance(o, dict):
+            if isinstance(o.get(layer), dict):
+                return o[layer]
+            for v in o.values():
+                if (hit := find(v)) is not None:
+                    return hit
+        elif isinstance(o, list):
+            for v in o:
+                if (hit := find(v)) is not None:
+                    return hit
+        return None
+
+    return find(json.loads(raw))
+
+
+def read_cog_window(url: str, bbox, factor: int = 1):
+    """Range-read the bbox window of a remote COG -> (values float32 with NaN, lats ascending, lons)."""
+    import numpy as np
+    import rasterio
+    from rasterio.windows import from_bounds
+
+    env = {
+        "GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR",
+        "CPL_VSIL_CURL_ALLOWED_EXTENSIONS": ".tiff,.tif",
+        "GDAL_HTTP_MAX_RETRY": "3",
+        "GDAL_HTTP_RETRY_DELAY": "5",
+    }
+    try:
+        import certifi
+
+        env["CURL_CA_BUNDLE"] = certifi.where()
+    except ImportError:
+        pass
+    with rasterio.Env(**env), rasterio.open("/vsicurl/" + url) as src:
+        t = src.transform
+        if t.b != 0 or t.d != 0 or t.e >= 0:
+            raise DataError(f"{url} is not a north-up lat/lon grid")
+        if bbox is None:
+            window = rasterio.windows.Window(0, 0, src.width, src.height)
+        else:
+            north, west, south, east = bbox
+            window = from_bounds(west, south, east, north, t).round_offsets().round_lengths()
+        if factor > 1:
+            # decimated read: GDAL takes the COG overviews (cheap), averaging into factor x factor blocks
+            from rasterio.enums import Resampling
+
+            shape = (max(1, int(window.height) // factor), max(1, int(window.width) // factor))
+            raw = src.read(
+                1, window=window, out_shape=shape, resampling=Resampling.average, masked=True
+            )
+            values = raw.astype("float32").filled(np.nan)
+            wt = src.window_transform(window) * rasterio.Affine.scale(
+                window.width / shape[1], window.height / shape[0]
+            )
+        else:
+            values = src.read(1, window=window, boundless=False).astype("float32")
+            if src.nodata is not None:
+                values[values == src.nodata] = np.nan
+            wt = src.window_transform(window)
+        lons = wt.c + wt.a * (np.arange(values.shape[1]) + 0.5)
+        lats = wt.f + wt.e * (np.arange(values.shape[0]) + 0.5)
+        units = (src.tags().get("units") or "").strip()
+    return values[::-1], lats[::-1], lons, units
+
+
+def fetch_usgs_layer(layer, start, end, bbox, factor=1):
+    """Every granule of a USGS COG layer whose last day falls in start..end, as a Dataset.
+
+    (By last day, so 10-day composites issued every 5 days are not picked twice.)
+    """
+    import numpy as np
+    import pandas as pd
+    import xarray as xr
+
+    granules = [g for g in cog_granules(layer) if start <= g[2] <= end]
+    if not granules:
+        allg = cog_granules(layer)
+        span = f"{allg[0][1]} to {allg[-1][2]}" if allg else "none"
+        raise DataError(f"no {layer} granule ends within {start}..{end}; the layer covers {span}.")
+    print(f"USGS COG {layer}: {len(granules)} granule(s)", file=sys.stderr)
+    cubes, lats, lons, units = [], None, None, ""
+    for name, _, _ in granules:
+        values, la, lo, units = read_cog_window(f"{COG_BASE}/{layer}/{name}", bbox, factor)
+        if lats is not None and values.shape != cubes[0].shape:
+            raise DataError(f"{name} is on a different grid from the first granule.")
+        cubes.append(values)
+        lats, lons = la, lo
+    stat = layer.rsplit("_", 1)[-1]
+    product = layer.split("_", 1)[0].replace("-", "_")
+    if product.startswith(("eviirsndvi", "emodisndvi", "evmod")):
+        # NDVI COGs store bytes as the zips do: NDVI and anomaly (DN - 100) / 100, percent as DN; 0 and > 250 no data.
+        for c in cubes:
+            c[(c > 250) | (c <= 0)] = np.nan
+            if stat in ("data", "anom"):
+                c -= 100.0
+                c /= 100.0
+        units = "%" if stat in ("pctm", "pctn") else "1"
+    var = f"{product}_{stat}"
+    if product.startswith(("chirps", "rfe", "arc")) and stat in (
+        "data",
+        "anom",
+        "mean",
+        "zscore",
+        "pctm",
+    ):
+        # rainfall is written as precip (the weather-skills naming rule), whatever the source calls it
+        var = {
+            "data": "precip",
+            "anom": "precip_anomaly",
+            "mean": "precip_mean",
+            "zscore": "precip_zscore",
+            "pctm": "precip_pct_of_mean",
+        }[stat]
+        units = units or {"zscore": "1", "pctm": "%"}.get(stat, "mm")
+    times = pd.DatetimeIndex([g[1] for g in granules]).values.astype("datetime64[ns]")
+    ends = pd.DatetimeIndex([g[2] + dt.timedelta(days=1) for g in granules]).values.astype(
+        "datetime64[ns]"
+    )
+    if not units:
+        units = {"pctm": "%", "pctn": "%", "zscore": "1"}.get(stat)
+    if not units:
+        # the portal config names each layer's units (it also says "deg C" for LST percent layers,
+        # hence the statistic's own units first)
+        portal_units = ((portal_layer_info(layer) or {}).get("units") or "").strip()
+        units = {"deg C": "degC", "deg c": "degC", "C": "degC"}.get(
+            portal_units, portal_units
+        ) or None
+    if not units:
+        raise DataError(
+            f"{layer} carries no units and its statistic {stat!r} does not tell them; "
+            "add the layer to fews-net-fetch's unit table before using it."
+        )
+    ds = xr.Dataset(
+        {
+            var: (
+                ("time", "latitude", "longitude"),
+                np.stack(cubes),
+                {"units": units, "long_name": f"USGS FEWS NET {layer}"},
+            )
+        },
+        coords={
+            "time": times,
+            "latitude": lats,
+            "longitude": lons,
+            "time_bounds": (("time", "nv"), np.stack([times, ends], axis=1)),
+        },
+    )
+    ds["time"].attrs.update(standard_name="time", axis="T", bounds="time_bounds")
+    ds["latitude"].attrs.update(standard_name="latitude", units="degrees_north", axis="Y")
+    ds["longitude"].attrs.update(standard_name="longitude", units="degrees_east", axis="X")
+    ds.attrs.update(
+        weather_skills_source="fews-net",
+        title=f"USGS FEWS NET Data Portal layer {layer}",
+        source_url=f"{COG_BASE}/{layer}/",
+        usgs_layer=layer,
+    )
+    return ds
+
+
 # --- fetching -----------------------------------------------------------------------------
 
 
@@ -370,6 +835,47 @@ def _fetch_zip(product, region, season, year, dekad, var, variables, bbox, facto
 )
 @weather_skill.argument("--workers", type=int, default=3, help="Concurrent downloads. Default: 3.")
 @weather_skill.argument(
+    "--usgs-layer",
+    help="Any USGS FEWS NET Data Portal COG layer (e.g. soilmoisture-0-100cm_global_month_pctm, "
+    "eviirs-lst_global_dekad_anom), read for --start-time..--end-time and --bbox; ignores -v and --region.",
+)
+@weather_skill.argument(
+    "--graphic",
+    action="store_true",
+    help="Write USGS's published map PNG for the first -v layer instead of data: the dekad holding "
+    "--end-time (default: the latest). -o must end in .png.",
+)
+@weather_skill.argument(
+    "--pentadal",
+    action="store_true",
+    help="NDVI with --graphic: the eVIIRS 10-day composites issued every 5 days (periods 1-72, "
+    "anomaly against 2012-2021) that FEWS NET reports use, instead of the calendar dekads.",
+)
+@weather_skill.argument(
+    "--usgs-graphic",
+    help="Any published USGS FEWS NET map family from the bundled catalog (chirps-seasonal, soil-moisture, "
+    "ndvi-pentadal, wrsi, rfe-dekadal, eta-seasonal, ...): the newest map ending on or before --end-time "
+    "(default: the newest). Needs --geo and the family's --opt values; see --list-graphics.",
+)
+@weather_skill.argument(
+    "--geo",
+    help="--usgs-graphic: where, as a short name (southern, east, west, north, africa, afghanistan, yemen, "
+    "centralamerica, haiti, ...) or a path under the USGS web folder (asia/middleeast/yemen).",
+)
+@weather_skill.argument(
+    "--opt",
+    action="append",
+    help="--usgs-graphic option NAME=VALUE, repeatable (e.g. stat=anomaly, season=octmay, depth=0_10cm, "
+    "run=southern, layer=sos_anomaly). An option with one value for the --geo is filled in.",
+)
+@weather_skill.argument(
+    "--list-graphics",
+    action="store_true",
+    probe=True,
+    help="List the USGS map families; with --usgs-graphic, where it exists and its option values "
+    "(narrowed by --geo); then exit.",
+)
+@weather_skill.argument(
     "--probe-latest",
     action="store_true",
     probe=True,
@@ -385,12 +891,35 @@ def fetch(
     coarsen,
     workers,
     probe_latest,
+    graphic=False,
+    pentadal=False,
+    usgs_layer=None,
+    usgs_graphic=None,
+    geo=None,
+    opt=None,
+    list_graphics=False,
+    output=None,
     **kwargs,
 ):
     """Fetch FEWS NET dekadal crop water (WRSI) or eVIIRS NDVI grids for a date range as a weather-skills Zarr."""
     import numpy as np
     import pandas as pd
     import xarray as xr
+
+    if list_graphics:
+        list_graphics_fn(usgs_graphic, geo)
+        return None
+    if usgs_graphic:
+        if output is None or not str(output).lower().endswith(".png"):
+            raise UsageError("--usgs-graphic writes a PNG: pass -o NAME.png.")
+        return fetch_usgs_graphic(usgs_graphic, geo, opt, end_time, output)
+
+    if usgs_layer:
+        if start_time is None or end_time is None:
+            raise UsageError("--usgs-layer needs --start-time and --end-time.")
+        if bbox is None:
+            print("WARNING: no --bbox; reading whole global granules.", file=sys.stderr)
+        return fetch_usgs_layer(usgs_layer, start_time, end_time, bbox, coarsen)
 
     variables = list(dict.fromkeys(variable)) if variable else ["wrsi"]
     products = {LAYERS[v].product for v in variables}
@@ -406,6 +935,13 @@ def fetch(
             f"--wrsi-season {season} is a {WRSI_SEASONS[season][0]} Africa run; "
             f"pass --region {WRSI_SEASONS[season][0]}."
         )
+
+    if pentadal and not (graphic and product == "ndvi"):
+        raise UsageError("--pentadal applies to NDVI layers with --graphic only.")
+    if graphic:
+        if output is None or not str(output).lower().endswith(".png"):
+            raise UsageError("--graphic writes a PNG: pass -o NAME.png.")
+        return fetch_graphic(product, region, season, variables[0], end_time, pentadal, output)
 
     if probe_latest:
         latest = latest_dekad(product, region, season, variables[0])

@@ -1,0 +1,1370 @@
+{
+ "base": "https://edcintl.cr.usgs.gov/downloads/sciweb1/shared/fews/web/",
+ "built_from_crawl_active_since": "2026-01-01",
+ "families": {
+  "ndvi-pentadal": {
+   "title": "eVIIRS NDVI, 10-day composite issued every pentad",
+   "path": [
+    "pentadal/eviirs/ndvi/{stat}/graphics/"
+   ],
+   "file": "[a-z]+(?P<yy>\\d\\d)(?P<pentad>\\d\\d)(?:stmean|pct|dif)?\\.png",
+   "note": "anomaly is against 2012-2021; the composite covers the 10 days ending with the pentad.",
+   "options": {
+    "stat": [
+     "anomaly",
+     "diff_prev_year",
+     "ndvi",
+     "pct_of_mean"
+    ]
+   },
+   "fragments": {
+    "stat": {
+     "anomaly": "meananomaly",
+     "pct_of_mean": "percentofmean",
+     "diff_prev_year": "differencepreviousyear",
+     "ndvi": "temporallysmoothedndvi"
+    }
+   },
+   "geos": {
+    "africa/east": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "africa/north": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "africa/southern": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "africa/west": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "asia/centralasia": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "asia/centralasia/kazakhstan": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "asia/centralasia/pakistan": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "asia/centralasia/southcentralasia": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "asia/centralasia/tajikistan": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "asia/middleeast/gazawestbank": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "asia/middleeast/lebanon": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "asia/middleeast/syria": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "asia/middleeast/yemen": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "asia/southasia/nepal": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "asia/southasia/srilanka": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "asia/southeastasia/myanmar": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "lac/camcarmex/camcar/caribbean/hispaniola": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "lac/camcarmex/camcar/caribbean/hispaniola/haiti": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "lac/camcarmex/camcar/centralamerica": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    }
+   }
+  },
+  "ndvi-dekadal": {
+   "title": "eVIIRS/eMODIS NDVI, calendar dekad",
+   "path": [
+    "dekadal/evmodis/ndvi/{stat}/graphics/"
+   ],
+   "file": "[a-z]+(?P<yyyy>\\d{4})(?P<dekad>\\d\\d)(?:ltmean|pct|dif)?\\.png",
+   "options": {
+    "stat": [
+     "anomaly",
+     "diff_prev_year",
+     "ndvi",
+     "pct_of_mean"
+    ]
+   },
+   "fragments": {
+    "stat": {
+     "anomaly": "meananomaly",
+     "pct_of_mean": "percentofmean",
+     "diff_prev_year": "differencepreviousyear",
+     "ndvi": "temporallysmoothedndvi"
+    }
+   },
+   "geos": {
+    "africa/east": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "africa/north": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "africa/southern": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "africa/west": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "asia/centralasia": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "asia/centralasia/kazakhstan": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "asia/centralasia/pakistan": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "asia/centralasia/southcentralasia": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "asia/centralasia/tajikistan": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "asia/middleeast/gazawestbank": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "asia/middleeast/lebanon": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "asia/middleeast/syria": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "asia/middleeast/yemen": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "asia/southasia/nepal": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "asia/southasia/srilanka": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "asia/southeastasia/myanmar": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "lac/camcarmex/camcar/caribbean/hispaniola": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "lac/camcarmex/camcar/caribbean/hispaniola/haiti": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    },
+    "lac/camcarmex/camcar/centralamerica": {
+     "stat": [
+      "anomaly",
+      "diff_prev_year",
+      "ndvi",
+      "pct_of_mean"
+     ]
+    }
+   }
+  },
+  "ndvi-monthly-difference": {
+   "title": "eVIIRS NDVI, this month's composite minus last month's",
+   "path": [
+    "pentadal/eviirs/ndvi/monthlydifference/graphics/"
+   ],
+   "file": "[a-z]+_diff_(?P<mon>[a-z]{3})(?P<dd>\\d\\d)(?P<yyyy>\\d{4})_vs_[a-z]{3}\\d\\d\\d{4}\\.png",
+   "options": {},
+   "fragments": {},
+   "geos": {
+    "africa/east": {}
+   }
+  },
+  "chirps-seasonal": {
+   "title": "CHIRPS rainfall accumulated since the start of the season (total, anomaly, percent of normal)",
+   "path": [
+    "pentadal/chirps/seasaccum/{season}/{stat}/graphics/"
+   ],
+   "file": "[a-z]+_chirps_seasaccum_[a-z]+_[a-z]+_(?P<yyyy>\\d{4})(?P<pentad>\\d\\d)(?:_lta)?\\.png",
+   "note": "season is the folder name, e.g. octmay, octdec, marmay; anomaly and percent against the 1991-2020 mean (lta).",
+   "options": {
+    "season": null,
+    "stat": [
+     "anomaly",
+     "pct_of_normal",
+     "total"
+    ]
+   },
+   "fragments": {
+    "stat": {
+     "anomaly": "anom/lta",
+     "pct_of_normal": "pctn/lta",
+     "total": "total"
+    }
+   },
+   "geos": {
+    "africa/east": {
+     "season": [
+      "febsep",
+      "junsep",
+      "marmay",
+      "octdec"
+     ],
+     "stat": [
+      "anomaly",
+      "pct_of_normal",
+      "total"
+     ]
+    },
+    "africa/southern": {
+     "season": [
+      "octmay"
+     ],
+     "stat": [
+      "anomaly",
+      "pct_of_normal",
+      "total"
+     ]
+    },
+    "africa/west": {
+     "season": [
+      "maysep"
+     ],
+     "stat": [
+      "anomaly",
+      "pct_of_normal",
+      "total"
+     ]
+    },
+    "asia/centralasia": {
+     "season": [
+      "octmay"
+     ],
+     "stat": [
+      "anomaly",
+      "pct_of_normal",
+      "total"
+     ]
+    },
+    "asia/centralasia/afghanistan": {
+     "season": [
+      "marmay",
+      "octmay"
+     ],
+     "stat": [
+      "anomaly",
+      "pct_of_normal",
+      "total"
+     ]
+    },
+    "asia/middleeast/gazawestbank": {
+     "season": [
+      "octapr"
+     ],
+     "stat": [
+      "anomaly",
+      "pct_of_normal",
+      "total"
+     ]
+    },
+    "asia/middleeast/iraq": {
+     "season": [
+      "octmay"
+     ],
+     "stat": [
+      "anomaly",
+      "pct_of_normal",
+      "total"
+     ]
+    },
+    "asia/middleeast/lebanon": {
+     "season": [
+      "novmar"
+     ],
+     "stat": [
+      "anomaly",
+      "pct_of_normal",
+      "total"
+     ]
+    },
+    "asia/middleeast/syria": {
+     "season": [
+      "novmar"
+     ],
+     "stat": [
+      "anomaly",
+      "pct_of_normal",
+      "total"
+     ]
+    },
+    "asia/middleeast/yemen": {
+     "season": [
+      "juloct",
+      "marmay"
+     ],
+     "stat": [
+      "anomaly",
+      "pct_of_normal",
+      "total"
+     ]
+    },
+    "asia/southasia/nepal": {
+     "season": [
+      "decfeb",
+      "junsep"
+     ],
+     "stat": [
+      "anomaly",
+      "pct_of_normal",
+      "total"
+     ]
+    },
+    "asia/southasia/srilanka": {
+     "season": [
+      "decfeb",
+      "maysep"
+     ],
+     "stat": [
+      "anomaly",
+      "pct_of_normal",
+      "total"
+     ]
+    },
+    "asia/southeastasia/myanmar": {
+     "season": [
+      "mayoct"
+     ],
+     "stat": [
+      "anomaly",
+      "pct_of_normal",
+      "total"
+     ]
+    },
+    "lac/camcarmex/camcar/caribbean/hispaniola": {
+     "season": [
+      "augnov",
+      "marjun"
+     ],
+     "stat": [
+      "anomaly",
+      "pct_of_normal",
+      "total"
+     ]
+    },
+    "lac/camcarmex/camcar/centralamerica": {
+     "season": [
+      "augnov",
+      "decapr",
+      "mayaug"
+     ],
+     "stat": [
+      "anomaly",
+      "pct_of_normal",
+      "total"
+     ]
+    }
+   }
+  },
+  "chirps-raindry": {
+   "title": "CHIRPS pentadal rain/dry map",
+   "path": [
+    "pentadal/raindry-chirps/graphics/"
+   ],
+   "file": "[a-z]+_pentadal_chirps_raindry_(?P<yyyy>\\d{4})(?P<pentad>\\d\\d)\\.png",
+   "options": {},
+   "fragments": {},
+   "geos": {
+    "asia/centralasia": {},
+    "asia/centralasia/southcentralasia": {},
+    "asia/middleeast/gazawestbank": {},
+    "asia/middleeast/lebanon": {},
+    "asia/middleeast/syria": {},
+    "asia/middleeast/yemen": {},
+    "asia/southasia/nepal": {},
+    "asia/southasia/srilanka": {},
+    "asia/southeastasia/myanmar": {},
+    "lac/camcarmex/camcar/caribbean/hispaniola": {},
+    "lac/camcarmex/camcar/centralamerica": {},
+    "lac/camcarmex/mexico": {}
+   }
+  },
+  "chirps-spi": {
+   "title": "CHIRPS standardized precipitation index",
+   "path": [
+    "pentadal/chirps-spi/graphics/"
+   ],
+   "file": "[a-z]+_chirps_spi_(?P<yyyy>\\d{4})(?P<pentad>\\d\\d)\\.png",
+   "options": {},
+   "fragments": {},
+   "geos": {
+    "africa": {}
+   }
+  },
+  "soil-moisture": {
+   "title": "FLDAS soil moisture, monthly (value, anomaly, percent of normal)",
+   "path": [
+    "monthly/soilmoisture/sm_{depth}/{stat}graphics/",
+    "monthly/fldas/soilmoisture/sm_{depth}/{stat}graphics/"
+   ],
+   "file": "[a-z]+_monthly_fldas_soilmoi\\d+_\\d+cm_[tw]avg(?:_anom|_pctanom)?_(?P<ym>\\d{6}|\\d{4})\\.png",
+   "exclude": "_00(?:0[1-9]|1[0-2])\\.png$",
+   "note": "files dated 00MM are the monthly climatology, not a year.",
+   "options": {
+    "depth": [
+     "0_100cm",
+     "0_10cm",
+     "10_40cm"
+    ],
+    "stat": [
+     "anomaly",
+     "pct_anomaly",
+     "value"
+    ]
+   },
+   "fragments": {
+    "depth": {
+     "0_10cm": "0_10cm",
+     "10_40cm": "10_40cm",
+     "0_100cm": "0_100cm"
+    },
+    "stat": {
+     "anomaly": "sm_diff_anomaly/",
+     "pct_anomaly": "sm_pct_anomaly/",
+     "value": ""
+    }
+   },
+   "geos": {
+    "africa/east": {
+     "depth": [
+      "0_100cm",
+      "0_10cm",
+      "10_40cm"
+     ],
+     "stat": [
+      "anomaly",
+      "pct_anomaly",
+      "value"
+     ]
+    },
+    "africa/southern": {
+     "depth": [
+      "0_100cm",
+      "0_10cm",
+      "10_40cm"
+     ],
+     "stat": [
+      "anomaly",
+      "pct_anomaly",
+      "value"
+     ]
+    },
+    "africa/west": {
+     "depth": [
+      "0_100cm",
+      "0_10cm",
+      "10_40cm"
+     ],
+     "stat": [
+      "anomaly",
+      "pct_anomaly",
+      "value"
+     ]
+    },
+    "asia/centralasia": {
+     "depth": [
+      "0_100cm",
+      "0_10cm",
+      "10_40cm"
+     ],
+     "stat": [
+      "anomaly",
+      "pct_anomaly",
+      "value"
+     ]
+    },
+    "asia/centralasia/afghanistan": {
+     "depth": [
+      "0_100cm",
+      "0_10cm",
+      "10_40cm"
+     ],
+     "stat": [
+      "anomaly",
+      "pct_anomaly",
+      "value"
+     ]
+    },
+    "asia/middleeast/gazawestbank": {
+     "depth": [
+      "0_100cm",
+      "0_10cm",
+      "10_40cm"
+     ],
+     "stat": [
+      "anomaly",
+      "pct_anomaly",
+      "value"
+     ]
+    },
+    "asia/middleeast/lebanon": {
+     "depth": [
+      "0_100cm",
+      "0_10cm",
+      "10_40cm"
+     ],
+     "stat": [
+      "anomaly",
+      "pct_anomaly",
+      "value"
+     ]
+    },
+    "asia/middleeast/syria": {
+     "depth": [
+      "0_100cm",
+      "0_10cm",
+      "10_40cm"
+     ],
+     "stat": [
+      "anomaly",
+      "pct_anomaly",
+      "value"
+     ]
+    },
+    "asia/middleeast/yemen": {
+     "depth": [
+      "0_100cm",
+      "0_10cm",
+      "10_40cm"
+     ],
+     "stat": [
+      "anomaly",
+      "pct_anomaly",
+      "value"
+     ]
+    },
+    "asia/southasia/nepal": {
+     "depth": [
+      "0_100cm",
+      "0_10cm",
+      "10_40cm"
+     ],
+     "stat": [
+      "anomaly",
+      "pct_anomaly",
+      "value"
+     ]
+    },
+    "asia/southasia/srilanka": {
+     "depth": [
+      "0_100cm",
+      "0_10cm",
+      "10_40cm"
+     ],
+     "stat": [
+      "anomaly",
+      "pct_anomaly",
+      "value"
+     ]
+    },
+    "asia/southeastasia/myanmar": {
+     "depth": [
+      "0_100cm",
+      "0_10cm",
+      "10_40cm"
+     ],
+     "stat": [
+      "anomaly",
+      "pct_anomaly",
+      "value"
+     ]
+    },
+    "lac/camcarmex/camcar/caribbean/hispaniola": {
+     "depth": [
+      "0_100cm",
+      "0_10cm",
+      "10_40cm"
+     ],
+     "stat": [
+      "anomaly",
+      "pct_anomaly",
+      "value"
+     ]
+    },
+    "lac/camcarmex/camcar/centralamerica": {
+     "depth": [
+      "0_100cm",
+      "0_10cm",
+      "10_40cm"
+     ],
+     "stat": [
+      "anomaly",
+      "pct_anomaly",
+      "value"
+     ]
+    }
+   }
+  },
+  "soil-moisture-dekadal": {
+   "title": "FLDAS soil moisture, dekadal (value, anomaly, percent of normal)",
+   "path": [
+    "dekadal/fldas/soilmoisture/sm_{depth}/{stat}graphics/"
+   ],
+   "file": "[a-z]+_dekadal_fldas_soilmoi\\d+_\\d+cm_[tw]avg(?:_anom|_pctanom)?_(?P<yyyy>\\d{4})(?P<dekad>\\d\\d)\\.png",
+   "options": {
+    "depth": [
+     "0_100cm",
+     "0_10cm",
+     "10_40cm"
+    ],
+    "stat": [
+     "anomaly",
+     "pct_anomaly",
+     "value"
+    ]
+   },
+   "fragments": {
+    "depth": {
+     "0_10cm": "0_10cm",
+     "10_40cm": "10_40cm",
+     "0_100cm": "0_100cm"
+    },
+    "stat": {
+     "anomaly": "sm_diff_anomaly/",
+     "pct_anomaly": "sm_pct_anomaly/",
+     "value": ""
+    }
+   },
+   "geos": {
+    "asia/centralasia": {
+     "depth": [
+      "0_100cm",
+      "0_10cm",
+      "10_40cm"
+     ],
+     "stat": [
+      "anomaly",
+      "pct_anomaly",
+      "value"
+     ]
+    },
+    "asia/centralasia/afghanistan": {
+     "depth": [
+      "0_100cm",
+      "0_10cm",
+      "10_40cm"
+     ],
+     "stat": [
+      "anomaly",
+      "pct_anomaly",
+      "value"
+     ]
+    }
+   }
+  },
+  "wrsi": {
+   "title": "GeoWRSI crop water balance (CHIRPS + ETos), dekadal",
+   "path": [
+    "dekadal/wrsi-chirps-etos/{run}/{layer}/graphics/"
+   ],
+   "file": "(?:ws|sw|or)[a-z0-9]{2}(?P<yyyy>\\d{4})(?P<dekad>\\d\\d)[a-z]{2}\\.png",
+   "note": "run is the model run folder: southern (maize Oct-May), west, west1 (rangeland), easte (long rains), eastt (short rains), eastk (belg), eastl, east1/east2 (rangeland). wrsi_anomaly is % of median, wrsi_anomaly_prev_year % of last year; sos is the start-of-season dekad, sos_anomaly early/late in dekads.",
+   "options": {
+    "run": null,
+    "layer": [
+     "season_progress",
+     "soil_water",
+     "sos",
+     "sos_anomaly",
+     "wrsi",
+     "wrsi_anomaly",
+     "wrsi_anomaly_prev_year",
+     "wrsi_extended"
+    ]
+   },
+   "fragments": {
+    "layer": {
+     "wrsi_anomaly": "er",
+     "wrsi_anomaly_prev_year": "ep",
+     "wrsi_extended": "eo",
+     "wrsi": "do",
+     "soil_water": "dw",
+     "season_progress": "dl",
+     "sos": "dt",
+     "sos_anomaly": "dd"
+    }
+   },
+   "geos": {
+    "africa/east": {
+     "run": [
+      "east1",
+      "east2",
+      "easte",
+      "eastk",
+      "eastl",
+      "eastt"
+     ],
+     "layer": [
+      "season_progress",
+      "soil_water",
+      "sos",
+      "sos_anomaly",
+      "wrsi",
+      "wrsi_anomaly",
+      "wrsi_anomaly_prev_year",
+      "wrsi_extended"
+     ]
+    },
+    "africa/southern": {
+     "run": [
+      "southern"
+     ],
+     "layer": [
+      "season_progress",
+      "soil_water",
+      "sos",
+      "sos_anomaly",
+      "wrsi",
+      "wrsi_anomaly",
+      "wrsi_anomaly_prev_year",
+      "wrsi_extended"
+     ]
+    },
+    "africa/west": {
+     "run": [
+      "west",
+      "west1"
+     ],
+     "layer": [
+      "season_progress",
+      "soil_water",
+      "sos",
+      "sos_anomaly",
+      "wrsi",
+      "wrsi_anomaly",
+      "wrsi_anomaly_prev_year",
+      "wrsi_extended"
+     ]
+    },
+    "lac/camcarmex/camcar/caribbean/hispaniola": {
+     "run": [
+      "aprsep",
+      "augdec"
+     ],
+     "layer": [
+      "season_progress",
+      "soil_water",
+      "sos",
+      "sos_anomaly",
+      "wrsi",
+      "wrsi_anomaly",
+      "wrsi_anomaly_prev_year",
+      "wrsi_extended"
+     ]
+    },
+    "lac/camcarmex/camcar/centralamerica": {
+     "run": [
+      "aprsep",
+      "augdec"
+     ],
+     "layer": [
+      "season_progress",
+      "soil_water",
+      "sos",
+      "sos_anomaly",
+      "wrsi",
+      "wrsi_anomaly",
+      "wrsi_anomaly_prev_year",
+      "wrsi_extended"
+     ]
+    }
+   }
+  },
+  "lwrsi": {
+   "title": "Rangeland/long-cycle WRSI, dekadal",
+   "path": [
+    "dekadal/lwrsi/{stat}/graphics/"
+   ],
+   "file": "[a-z]+_lwrsi_(?P<yyyy>\\d{4})(?P<dekad>\\d\\d)_[a-z_]+\\.png",
+   "options": {
+    "stat": [
+     "pct_anomaly",
+     "value"
+    ]
+   },
+   "fragments": {
+    "stat": {
+     "value": "data",
+     "pct_anomaly": "pct_anomaly"
+    }
+   },
+   "geos": {
+    "africa": {
+     "stat": [
+      "pct_anomaly",
+      "value"
+     ]
+    },
+    "asia/middleeast/yemen": {
+     "stat": [
+      "pct_anomaly",
+      "value"
+     ]
+    }
+   }
+  },
+  "rfe-dekadal": {
+   "title": "NOAA RFE2 dekadal rainfall (total, anomaly against the long- or short-term mean)",
+   "path": [
+    "dekadal/rfe/{stat}graphics/"
+   ],
+   "file": "[a-z]+(?P<yy>\\d\\d)(?P<mm>\\d\\d)(?P<dk>[123])(?:rf)?\\.png",
+   "options": {
+    "stat": [
+     "anomaly",
+     "anomaly_sta",
+     "total"
+    ]
+   },
+   "fragments": {
+    "stat": {
+     "total": "",
+     "anomaly": "anomaly/lta/",
+     "anomaly_sta": "anomaly/sta/"
+    }
+   },
+   "geos": {
+    "africa": {
+     "stat": [
+      "total"
+     ]
+    },
+    "africa/east": {
+     "stat": [
+      "anomaly",
+      "anomaly_sta",
+      "total"
+     ]
+    },
+    "africa/southern": {
+     "stat": [
+      "anomaly",
+      "anomaly_sta",
+      "total"
+     ]
+    },
+    "africa/west": {
+     "stat": [
+      "anomaly",
+      "anomaly_sta",
+      "total"
+     ]
+    }
+   }
+  },
+  "rfe-daily": {
+   "title": "NOAA RFE2 daily rainfall",
+   "path": [
+    "daily/rfe/graphics/"
+   ],
+   "file": "rf[a-z]+(?P<yy>\\d\\d)(?P<mm>\\d\\d)(?P<dd>\\d\\d)\\.png",
+   "options": {},
+   "fragments": {},
+   "geos": {
+    "africa": {}
+   }
+  },
+  "moisture-index": {
+   "title": "Moisture index (rain / potential ET), dekadal",
+   "path": [
+    "dekadal/mi/{stat}graphics/"
+   ],
+   "file": "mi[a-z]+(?P<yy>\\d\\d)(?P<dekad>\\d\\d)\\.png",
+   "options": {
+    "stat": [
+     "anomaly",
+     "value"
+    ]
+   },
+   "fragments": {
+    "stat": {
+     "value": "",
+     "anomaly": "anomaly/"
+    }
+   },
+   "geos": {
+    "africa": {
+     "stat": [
+      "anomaly",
+      "value"
+     ]
+    },
+    "africa/east": {
+     "stat": [
+      "value"
+     ]
+    },
+    "africa/southern": {
+     "stat": [
+      "value"
+     ]
+    },
+    "africa/west": {
+     "stat": [
+      "value"
+     ]
+    }
+   }
+  },
+  "eta-monthly": {
+   "title": "SSEBop actual evapotranspiration (VIIRS), monthly",
+   "path": [
+    "monthly/etav61/{stat}graphics/"
+   ],
+   "file": "m(?P<yyyy>\\d{4})(?P<mm>\\d\\d)_viirsSSEBopETv\\d+_[a-z_]+\\.png",
+   "options": {
+    "stat": [
+     "actual",
+     "pct_anomaly"
+    ]
+   },
+   "fragments": {
+    "stat": {
+     "actual": "",
+     "pct_anomaly": "pct_anomaly/"
+    }
+   },
+   "geos": {
+    "africa": {
+     "stat": [
+      "actual",
+      "pct_anomaly"
+     ]
+    },
+    "asia/centralasia": {
+     "stat": [
+      "actual",
+      "pct_anomaly"
+     ]
+    },
+    "global": {
+     "stat": [
+      "actual",
+      "pct_anomaly"
+     ]
+    }
+   }
+  },
+  "eta-dekadal": {
+   "title": "SSEBop actual evapotranspiration (VIIRS), dekadal",
+   "path": [
+    "dekadal/etav61/graphics/"
+   ],
+   "file": "d(?P<yyyy>\\d{4})(?P<mm>\\d\\d)(?P<dk>[123])_viirsSSEBopETv\\d+_[a-z_]+\\.png",
+   "options": {},
+   "fragments": {},
+   "geos": {
+    "africa": {},
+    "asia/centralasia": {},
+    "global": {}
+   }
+  },
+  "eta-seasonal": {
+   "title": "SSEBop actual ET accumulated over a season, percent of mean",
+   "path": [
+    "dekadal/etav61/seasaccum/{window}/pct_anomaly/graphics/"
+   ],
+   "file": "d(?P<yyyy>\\d{4})(?P<yyyy2>\\d{4})?(?P<smm>\\d\\d)\\d(?P<mm>\\d\\d)(?P<dk>[123])_viirsSSEBopETv\\d+_pct_anomaly\\.png",
+   "note": "window is MMD_MMD (start and end month and dekad), e.g. 101_053 for Oct dekad 1 to May dekad 3.",
+   "options": {
+    "window": null
+   },
+   "fragments": {},
+   "geos": {
+    "africa/east": {
+     "window": [
+      "011_123",
+      "051_123",
+      "081_123",
+      "101_053"
+     ]
+    },
+    "africa/north": {
+     "window": [
+      "011_123"
+     ]
+    },
+    "africa/southern": {
+     "window": [
+      "011_123",
+      "101_053"
+     ]
+    },
+    "africa/west": {
+     "window": [
+      "061_123"
+     ]
+    },
+    "asia/centralasia": {
+     "window": [
+      "041_123"
+     ]
+    },
+    "asia/centralasia/afghanistan": {
+     "window": [
+      "031_123"
+     ]
+    },
+    "asia/centralasia/kazakhstan": {
+     "window": [
+      "041_123"
+     ]
+    },
+    "asia/centralasia/pakistan": {
+     "window": [
+      "031_123"
+     ]
+    },
+    "asia/centralasia/southcentralasia": {
+     "window": [
+      "031_123"
+     ]
+    },
+    "asia/centralasia/tajikistan": {
+     "window": [
+      "031_123"
+     ]
+    },
+    "asia/middleeast/gazawestbank": {
+     "window": [
+      "101_053"
+     ]
+    },
+    "asia/middleeast/iraq": {
+     "window": [
+      "101_053"
+     ]
+    },
+    "asia/middleeast/lebanon": {
+     "window": [
+      "111_053"
+     ]
+    },
+    "asia/middleeast/syria": {
+     "window": [
+      "111_053"
+     ]
+    },
+    "asia/middleeast/yemen": {
+     "window": [
+      "051_123"
+     ]
+    },
+    "asia/southasia/nepal": {
+     "window": [
+      "061_123",
+      "121_043"
+     ]
+    },
+    "asia/southasia/srilanka": {
+     "window": [
+      "051_123",
+      "121_043"
+     ]
+    },
+    "asia/southeastasia/myanmar": {
+     "window": [
+      "051_123"
+     ]
+    },
+    "global": {
+     "window": [
+      "011_123",
+      "031_123",
+      "041_123",
+      "051_123",
+      "061_123",
+      "081_123",
+      "101_053",
+      "121_043"
+     ]
+    },
+    "lac/camcarmex/camcar/caribbean/hispaniola": {
+     "window": [
+      "031_123",
+      "081_123"
+     ]
+    },
+    "lac/camcarmex/camcar/caribbean/hispaniola/haiti": {
+     "window": [
+      "031_123",
+      "081_123"
+     ]
+    },
+    "lac/camcarmex/camcar/centralamerica": {
+     "window": [
+      "051_123",
+      "081_123",
+      "121_043"
+     ]
+    }
+   }
+  },
+  "gfs-precip-forecast": {
+   "title": "GFS precipitation forecast map, daily issue",
+   "path": [
+    "daily/gfs-prec/graphics/"
+   ],
+   "file": "gfs[a-z]+(?P<yy>\\d\\d)(?P<mm>\\d\\d)(?P<dd>\\d\\d)\\.png",
+   "options": {},
+   "fragments": {},
+   "geos": {
+    "africa": {},
+    "asia/centralasia": {},
+    "asia/centralasia/afghanistan": {},
+    "asia/centralasia/southcentralasia": {},
+    "asia/middleeast/gazawestbank": {},
+    "asia/middleeast/iraq": {},
+    "asia/middleeast/lebanon": {},
+    "asia/middleeast/syria": {},
+    "asia/middleeast/yemen": {},
+    "asia/southasia/nepal": {},
+    "asia/southasia/srilanka": {},
+    "asia/southeastasia": {},
+    "asia/southeastasia/myanmar": {},
+    "lac/camcarmex/camcar/caribbean/hispaniola": {},
+    "lac/camcarmex/camcar/centralamerica": {}
+   }
+  },
+  "snow-swe": {
+   "title": "MODIS snow water equivalent, 8-day",
+   "path": [
+    "8day/swe/modis/graphics/"
+   ],
+   "file": "[a-z]+_(?P<yyyy>\\d{4})(?P<doy>\\d{3})_py\\.png",
+   "options": {},
+   "fragments": {},
+   "geos": {
+    "asia/centralasia/afghanistan": {},
+    "asia/centralasia/pakistan": {},
+    "asia/centralasia/tajikistan": {},
+    "asia/middleeast/iraq": {}
+   }
+  }
+ },
+ "geo_aliases": {
+  "afghanistan": "asia/centralasia/afghanistan",
+  "africa": "africa",
+  "centralamerica": "lac/camcarmex/camcar/centralamerica",
+  "centralasia": "asia/centralasia",
+  "east": "africa/east",
+  "gazawestbank": "asia/middleeast/gazawestbank",
+  "global": "global",
+  "haiti": "lac/camcarmex/camcar/caribbean/hispaniola/haiti",
+  "hispaniola": "lac/camcarmex/camcar/caribbean/hispaniola",
+  "iraq": "asia/middleeast/iraq",
+  "kazakhstan": "asia/centralasia/kazakhstan",
+  "lebanon": "asia/middleeast/lebanon",
+  "mexico": "lac/camcarmex/mexico",
+  "myanmar": "asia/southeastasia/myanmar",
+  "nepal": "asia/southasia/nepal",
+  "north": "africa/north",
+  "pakistan": "asia/centralasia/pakistan",
+  "southcentralasia": "asia/centralasia/southcentralasia",
+  "southeastasia": "asia/southeastasia",
+  "southern": "africa/southern",
+  "srilanka": "asia/southasia/srilanka",
+  "syria": "asia/middleeast/syria",
+  "tajikistan": "asia/centralasia/tajikistan",
+  "west": "africa/west",
+  "yemen": "asia/middleeast/yemen"
+ }
+}
