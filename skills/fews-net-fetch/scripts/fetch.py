@@ -405,6 +405,25 @@ def cog_granules(layer: str) -> list[tuple[str, dt.date, dt.date]]:
     return sorted(set(out), key=lambda g: g[1])
 
 
+PRELIM_PREFIX = "chirps-prelim_"
+LATEST_PREFIX = "chirps-latest_"
+
+
+def layer_granules(layer: str) -> list[tuple[str, dt.date, dt.date, str]]:
+    """(file, first day, last day, layer folder) of a layer; chirps-latest_* joins final and preliminary CHIRPS."""
+    if not layer.startswith(LATEST_PREFIX):
+        return [(*g, layer) for g in cog_granules(layer)]
+    rest = layer[len(LATEST_PREFIX) :]
+    final = [(*g, f"chirps_{rest}") for g in cog_granules(f"chirps_{rest}")]
+    final_end = final[-1][2] if final else dt.date.min
+    prelim = [
+        (*g, f"{PRELIM_PREFIX}{rest}")
+        for g in cog_granules(f"{PRELIM_PREFIX}{rest}")
+        if g[1] > final_end
+    ]
+    return final + prelim
+
+
 # --- any published USGS map family, from the bundled catalog ----------------------------------
 
 CATALOG = Path(__file__).resolve().parent.parent / "data" / "usgs_graphics.json"
@@ -674,21 +693,43 @@ def fetch_usgs_layer(layer, start, end, bbox, factor=1):
     import pandas as pd
     import xarray as xr
 
-    granules = [g for g in cog_granules(layer) if start <= g[2] <= end]
+    allg = layer_granules(layer)
+    granules = [g for g in allg if start <= g[2] <= end]
+    span = f"{allg[0][1]} to {allg[-1][2]}" if allg else "none"
     if not granules:
-        allg = cog_granules(layer)
-        span = f"{allg[0][1]} to {allg[-1][2]}" if allg else "none"
         raise DataError(f"no {layer} granule ends within {start}..{end}; the layer covers {span}.")
-    print(f"USGS COG {layer}: {len(granules)} granule(s)", file=sys.stderr)
+    # a window the layer covers only in part stops here, rather than returning fewer periods
+    first, last = granules[0], granules[-1]
+    if first[1] > start:
+        hint = (
+            f" For CHIRPS, {LATEST_PREFIX}{layer.split('_', 1)[1]} joins final CHIRPS and the preliminary pentads."
+            if layer.startswith(PRELIM_PREFIX)
+            else ""
+        )
+        raise DataError(
+            f"{layer} covers {span}, so {start}..{end} would start on {first[1]}: only part of the window.{hint}"
+        )
+    if (end - last[2]).days >= (last[2] - last[1]).days + 1:
+        raise DataError(
+            f"{layer} covers {span}, so {start}..{end} would end on {last[2]}: only part of the window."
+        )
+    prelim = [g for g in granules if g[3] != layer and g[3].startswith(PRELIM_PREFIX)]
+    print(
+        f"USGS COG {layer}: {len(granules)} granule(s)"
+        + (f", {len(prelim)} preliminary from {prelim[0][1]}" if prelim else ""),
+        file=sys.stderr,
+    )
     cubes, lats, lons, units = [], None, None, ""
-    for name, _, _ in granules:
-        values, la, lo, units = read_cog_window(f"{COG_BASE}/{layer}/{name}", bbox, factor)
+    for name, _, _, folder in granules:
+        values, la, lo, units = read_cog_window(f"{COG_BASE}/{folder}/{name}", bbox, factor)
         if lats is not None and values.shape != cubes[0].shape:
             raise DataError(f"{name} is on a different grid from the first granule.")
         cubes.append(values)
         lats, lons = la, lo
     stat = layer.rsplit("_", 1)[-1]
     product = layer.split("_", 1)[0].replace("-", "_")
+    if product == "chirps_latest":
+        product = "chirps"
     if product.startswith(("eviirsndvi", "emodisndvi", "evmod")):
         # NDVI COGs store bytes as the zips do: NDVI and anomaly (DN - 100) / 100, percent as DN; 0 and > 250 no data.
         for c in cubes:
@@ -756,6 +797,14 @@ def fetch_usgs_layer(layer, start, end, bbox, factor=1):
         source_url=f"{COG_BASE}/{layer}/",
         usgs_layer=layer,
     )
+    if layer.startswith(LATEST_PREFIX):
+        final = [g for g in granules if g not in prelim]
+        ds.attrs["comment"] = (
+            f"Final CHIRPS {final[0][1]} to {final[-1][2]}" if final else "No final CHIRPS"
+        ) + (
+            f"; preliminary CHIRPS from {prelim[0][1]}." if prelim else "; no preliminary periods."
+        )
+        ds.attrs["preliminary_from"] = str(prelim[0][1]) if prelim else "none"
     return ds
 
 
