@@ -58,7 +58,9 @@ DEC = [dt.date(2026, 12, d) for d in (1, 6, 11)]
 
 def test_partial_window_fails(mod, monkeypatch):
     _mock(mod, monkeypatch, "chirps-prelim_global_pentad_anom", _pentads("p", DEC))
-    with pytest.raises(mod.DataError, match="only part of the window.*chirps-latest"):
+    with pytest.raises(
+        mod.DataError, match="only part of the window.*chirps-latest_global_pentad_anom joins"
+    ):
         mod.fetch_usgs_layer(
             "chirps-prelim_global_pentad_anom", dt.date(2026, 11, 16), dt.date(2026, 12, 15), None
         )
@@ -96,3 +98,62 @@ def test_latest_joins_final_and_preliminary(mod, monkeypatch):
     assert (
         sum("/chirps-prelim_" in u for u in urls) == 3 and sum("/chirps_" in u for u in urls) == 3
     )
+
+
+def _months(prefix, months):
+    return [
+        (
+            f"{prefix}_2026{m:02d}01_2026{m:02d}{last:02d}.tiff",
+            dt.date(2026, m, 1),
+            dt.date(2026, m, last),
+        )
+        for m, last in months
+    ]
+
+
+def test_soil_moisture_latest_reads_preliminary_month(mod, monkeypatch):
+    by_layer = {
+        "soilmoisture-0-100cm_global_month_pctm": _months("pctm", [(9, 30), (10, 31)]),
+        # the preliminary folder keeps a stray old month; only months after the final layer count
+        "soilmoisture-0-100cm-prelim_global_month_pctm": [
+            ("pctm_20250701_20250731.tiff", dt.date(2025, 7, 1), dt.date(2025, 7, 31)),
+            *_months("pctm", [(11, 30)]),
+        ],
+    }
+    _mock(mod, monkeypatch, "x", [])
+    monkeypatch.setattr(mod, "cog_granules", lambda name: by_layer[name])
+    ds = mod.fetch_usgs_layer(
+        "soilmoisture-0-100cm-latest_global_month_pctm",
+        dt.date(2026, 11, 1),
+        dt.date(2026, 11, 30),
+        None,
+    )
+    assert list(ds.data_vars) == ["soilmoisture_0_100cm_pctm"]
+    assert ds["soilmoisture_0_100cm_pctm"].attrs["units"] == "%"
+    assert ds.attrs["preliminary_from"] == "2026-11-01"
+    assert ds.attrs["comment"].startswith("No final soilmoisture-0-100cm; preliminary")
+    # once the final month is out, the same name reads it as final
+    by_layer["soilmoisture-0-100cm_global_month_pctm"] += _months("pctm", [(11, 30)])
+    ds = mod.fetch_usgs_layer(
+        "soilmoisture-0-100cm-latest_global_month_pctm",
+        dt.date(2026, 11, 1),
+        dt.date(2026, 11, 30),
+        None,
+    )
+    assert ds.attrs["preliminary_from"] == "none"
+
+
+def test_final_layer_short_at_end_points_to_preliminary(mod, monkeypatch):
+    _mock(
+        mod,
+        monkeypatch,
+        "soilmoisture-0-100cm_global_month_pctm",
+        _months("pctm", [(10, 31)]),
+    )
+    with pytest.raises(mod.DataError, match="soilmoisture-0-100cm-latest_global_month_pctm"):
+        mod.fetch_usgs_layer(
+            "soilmoisture-0-100cm_global_month_pctm",
+            dt.date(2026, 11, 1),
+            dt.date(2026, 11, 30),
+            None,
+        )

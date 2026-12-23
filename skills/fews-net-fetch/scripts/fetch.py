@@ -405,20 +405,35 @@ def cog_granules(layer: str) -> list[tuple[str, dt.date, dt.date]]:
     return sorted(set(out), key=lambda g: g[1])
 
 
-PRELIM_PREFIX = "chirps-prelim_"
-LATEST_PREFIX = "chirps-latest_"
+PRELIM = "-prelim"
+LATEST = "-latest"
+# final layers with a -prelim twin on the portal (checked 2026-12-23)
+PRELIM_BASES = ("soilmoisture-0-100cm", "soilmoisture-0-10cm", "fldas-runoff")
+
+
+def layer_base(layer: str) -> tuple[str, str, str]:
+    """(product without -latest / -prelim, which of the two it had or "", the rest of the name)."""
+    product, _, rest = layer.partition("_")
+    for kind in (LATEST, PRELIM):
+        if product.endswith(kind):
+            return product.removesuffix(kind), kind, rest
+    return product, "", rest
 
 
 def layer_granules(layer: str) -> list[tuple[str, dt.date, dt.date, str]]:
-    """(file, first day, last day, layer folder) of a layer; chirps-latest_* joins final and preliminary CHIRPS."""
-    if not layer.startswith(LATEST_PREFIX):
+    """(file, first day, last day, layer folder) of a layer.
+
+    <product>-latest_<rest> joins the final layer <product>_<rest> with the preliminary periods
+    of <product>-prelim_<rest> after its last period (CHIRPS, FLDAS soil moisture and runoff).
+    """
+    base, kind, rest = layer_base(layer)
+    if kind != LATEST:
         return [(*g, layer) for g in cog_granules(layer)]
-    rest = layer[len(LATEST_PREFIX) :]
-    final = [(*g, f"chirps_{rest}") for g in cog_granules(f"chirps_{rest}")]
+    final = [(*g, f"{base}_{rest}") for g in cog_granules(f"{base}_{rest}")]
     final_end = final[-1][2] if final else dt.date.min
     prelim = [
-        (*g, f"{PRELIM_PREFIX}{rest}")
-        for g in cog_granules(f"{PRELIM_PREFIX}{rest}")
+        (*g, f"{base}{PRELIM}_{rest}")
+        for g in cog_granules(f"{base}{PRELIM}_{rest}")
         if g[1] > final_end
     ]
     return final + prelim
@@ -696,14 +711,22 @@ def fetch_usgs_layer(layer, start, end, bbox, factor=1):
     allg = layer_granules(layer)
     granules = [g for g in allg if start <= g[2] <= end]
     span = f"{allg[0][1]} to {allg[-1][2]}" if allg else "none"
+    base, kind, rest = layer_base(layer)
+    later = (
+        f" {base}{LATEST}_{rest} adds the preliminary periods after the final layer's last one."
+        if kind == "" and base in ("chirps", *PRELIM_BASES) and allg and allg[-1][2] < end
+        else ""
+    )
     if not granules:
-        raise DataError(f"no {layer} granule ends within {start}..{end}; the layer covers {span}.")
+        raise DataError(
+            f"no {layer} granule ends within {start}..{end}; the layer covers {span}.{later}"
+        )
     # a window the layer covers only in part stops here, rather than returning fewer periods
     first, last = granules[0], granules[-1]
     if first[1] > start:
         hint = (
-            f" For CHIRPS, {LATEST_PREFIX}{layer.split('_', 1)[1]} joins final CHIRPS and the preliminary pentads."
-            if layer.startswith(PRELIM_PREFIX)
+            f" {base}{LATEST}_{rest} joins the final layer and the preliminary periods after it."
+            if kind == PRELIM
             else ""
         )
         raise DataError(
@@ -711,9 +734,9 @@ def fetch_usgs_layer(layer, start, end, bbox, factor=1):
         )
     if (end - last[2]).days >= (last[2] - last[1]).days + 1:
         raise DataError(
-            f"{layer} covers {span}, so {start}..{end} would end on {last[2]}: only part of the window."
+            f"{layer} covers {span}, so {start}..{end} would end on {last[2]}: only part of the window.{later}"
         )
-    prelim = [g for g in granules if g[3] != layer and g[3].startswith(PRELIM_PREFIX)]
+    prelim = [g for g in granules if g[3] == f"{base}{PRELIM}_{rest}" and kind == LATEST]
     print(
         f"USGS COG {layer}: {len(granules)} granule(s)"
         + (f", {len(prelim)} preliminary from {prelim[0][1]}" if prelim else ""),
@@ -727,9 +750,8 @@ def fetch_usgs_layer(layer, start, end, bbox, factor=1):
         cubes.append(values)
         lats, lons = la, lo
     stat = layer.rsplit("_", 1)[-1]
-    product = layer.split("_", 1)[0].replace("-", "_")
-    if product == "chirps_latest":
-        product = "chirps"
+    # a -latest layer is named after its final layer
+    product = (base if kind == LATEST else layer.split("_", 1)[0]).replace("-", "_")
     if product.startswith(("eviirsndvi", "emodisndvi", "evmod")):
         # NDVI COGs store bytes as the zips do: NDVI and anomaly (DN - 100) / 100, percent as DN; 0 and > 250 no data.
         for c in cubes:
@@ -797,12 +819,13 @@ def fetch_usgs_layer(layer, start, end, bbox, factor=1):
         source_url=f"{COG_BASE}/{layer}/",
         usgs_layer=layer,
     )
-    if layer.startswith(LATEST_PREFIX):
+    if kind == LATEST:
         final = [g for g in granules if g not in prelim]
+        name = "CHIRPS" if base == "chirps" else base
         ds.attrs["comment"] = (
-            f"Final CHIRPS {final[0][1]} to {final[-1][2]}" if final else "No final CHIRPS"
+            f"Final {name} {final[0][1]} to {final[-1][2]}" if final else f"No final {name}"
         ) + (
-            f"; preliminary CHIRPS from {prelim[0][1]}." if prelim else "; no preliminary periods."
+            f"; preliminary {name} from {prelim[0][1]}." if prelim else "; no preliminary periods."
         )
         ds.attrs["preliminary_from"] = str(prelim[0][1]) if prelim else "none"
     return ds
